@@ -1,0 +1,4 @@
+# 本機掃描快取與個人設定（避免上傳本機路徑與遊戲清單）
+games_cache.json
+user_prefs.json
+last_scan_check.txt
