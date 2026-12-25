@@ -519,8 +519,8 @@ namespace GameLauncherApp
         private void InitializeUI(LauncherConfig current)
         {
             this.Text = "管理分頁與路徑";
-            this.Size = new Size(760, 520);
-            this.MinimumSize = new Size(680, 460);
+            this.Size = new Size(840, 520);
+            this.MinimumSize = new Size(740, 460);
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.BgWindow;
             this.ForeColor = Theme.TextMain;
@@ -577,29 +577,42 @@ namespace GameLauncherApp
             BuildExcludedPanel(host);
 
             // Footer
-            Panel footer = new Panel { Dock = DockStyle.Fill };
+            TableLayoutPanel footer = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 3,
+                RowCount = 1,
+                Margin = new Padding(0)
+            };
+            footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
+
             Label lblNote = new Label
             {
                 Text = "※ 移除分頁或工具只會從啟動器清單移除，不會刪除電腦上的實際檔案。",
                 ForeColor = Theme.TextMuted,
-                AutoSize = true,
-                Location = new Point(0, 14)
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(0, 0, 12, 0)
             };
 
-            Button btnSave = Theme.CreateFlatButton("儲存並套用", Theme.AccentGreen, Theme.TextDark, 120, 36);
+            Button btnSave = Theme.CreateFlatButton("儲存並套用", Theme.AccentGreen, Theme.TextDark, 122, 36);
             btnSave.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
-            btnSave.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnSave.Location = new Point(footer.Width - 226, 6);
+            btnSave.Anchor = AnchorStyles.Right;
+            btnSave.Margin = new Padding(0, 0, 8, 0);
             btnSave.Click += delegate { SaveAndClose(); };
 
             Button btnCancel = Theme.CreateFlatButton("取消", Theme.BgControl, Theme.TextMain, 96, 36);
-            btnCancel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnCancel.Location = new Point(footer.Width - 98, 6);
+            btnCancel.Anchor = AnchorStyles.Right;
+            btnCancel.Margin = new Padding(0);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
-            footer.Controls.Add(lblNote);
-            footer.Controls.Add(btnSave);
-            footer.Controls.Add(btnCancel);
+            footer.Controls.Add(lblNote, 0, 0);
+            footer.Controls.Add(btnSave, 1, 0);
+            footer.Controls.Add(btnCancel, 2, 0);
             layout.Controls.Add(footer, 0, 2);
 
             SwitchSection(0);
