@@ -314,6 +314,7 @@ namespace GameLauncherApp
             grid.ColumnHeadersDefaultCellStyle.ForeColor = AccentBlue;
             grid.ColumnHeadersDefaultCellStyle.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
+            grid.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.False;
             grid.ColumnHeadersHeight = 36;
             grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
             grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
@@ -2251,7 +2252,8 @@ namespace GameLauncherApp
             Theme.StyleDataGrid(_grid);
             _grid.ReadOnly = false;
 
-            _colSelect = new DataGridViewCheckBoxColumn { HeaderText = "Excl.", DataPropertyName = "Selected", Width = 50, ReadOnly = false };
+            _colSelect = new DataGridViewCheckBoxColumn { HeaderText = "Excl.", DataPropertyName = "Selected", Width = 64, ReadOnly = false };
+            _colSelect.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
             _grid.Columns.Add(_colSelect);
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tab", DataPropertyName = "Category", Width = 86, ReadOnly = true });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Game Name", DataPropertyName = "DisplayName", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
