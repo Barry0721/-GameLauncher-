@@ -44,6 +44,18 @@ namespace GameLauncherApp
         }
     }
 
+    public class ToolTabConfig
+    {
+        public string Name { get; set; }
+        public List<RootConfig> Tools { get; set; }
+
+        public ToolTabConfig()
+        {
+            Name = "";
+            Tools = new List<RootConfig>();
+        }
+    }
+
     public class LauncherConfig
     {
         public string LocaleEmulatorPath { get; set; }
@@ -54,6 +66,8 @@ namespace GameLauncherApp
         public List<RootConfig> Roots { get; set; }
         public List<string> ExcludedPaths { get; set; }
         public List<RootConfig> CheatTools { get; set; }
+        public List<ToolTabConfig> ToolTabs { get; set; }
+        public List<string> TabOrder { get; set; }
 
         public LauncherConfig()
         {
@@ -65,6 +79,28 @@ namespace GameLauncherApp
             Roots = new List<RootConfig>();
             ExcludedPaths = new List<string>();
             CheatTools = new List<RootConfig>();
+            ToolTabs = new List<ToolTabConfig>();
+            TabOrder = new List<string>();
+        }
+
+        public void EnsureMigrated(string defaultToolTabName)
+        {
+            if (Roots == null) Roots = new List<RootConfig>();
+            if (ExcludedPaths == null) ExcludedPaths = new List<string>();
+            if (CheatTools == null) CheatTools = new List<RootConfig>();
+            if (ToolTabs == null) ToolTabs = new List<ToolTabConfig>();
+            if (TabOrder == null) TabOrder = new List<string>();
+
+            if (ToolTabs.Count == 0 && CheatTools.Count > 0)
+            {
+                string name = string.IsNullOrWhiteSpace(CheatTabName) ? defaultToolTabName : CheatTabName.Trim();
+                ToolTabConfig migrated = new ToolTabConfig { Name = name };
+                foreach (RootConfig t in CheatTools)
+                {
+                    if (t != null) migrated.Tools.Add(new RootConfig { Name = t.Name, Path = t.Path });
+                }
+                ToolTabs.Add(migrated);
+            }
         }
     }
 
@@ -82,6 +118,7 @@ namespace GameLauncherApp
 
     public class GameEntry
     {
+        public bool Selected { get; set; }
         public string Category { get; set; }
         public string SubGroup { get; set; }
         public string DisplayName { get; set; }
@@ -523,7 +560,9 @@ namespace GameLauncherApp
                     "• Fixed mouse wheel scrolling on the game list (scrolls smoothly whenever hovering over the list).\r\n" +
                     "• Added Pixel Game Maker engine detection with automatic window centering and resizable/maximizable frame unlock on launch.\r\n" +
                     "• Refreshed overall UI with softer rounded cards, pill tabs, and rounded buttons.\r\n" +
-                    "• Fixed adding a single game folder directly as a tab so it detects its main executable (e.g., nw.exe) instead of scanning internal subfolders like www\\index.html.\r\n"
+                    "• Fixed adding a single game folder directly as a tab (detects nw.exe instead of www\\index.html) while keeping multi-game parent folders scanning normally.\r\n" +
+                    "• Added Exclude checkboxes before the Tab column and a \"🚫 Exclude\" button to batch-exclude selected items.\r\n" +
+                    "• Added support for multiple custom Tool tabs with full horizontal drag-and-drop reordering across all tabs.\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -732,11 +771,63 @@ namespace GameLauncherApp
         }
     }
 
+    public class TextPromptDialog : Form
+    {
+        private TextBox _txtInput;
+        public string ResultText { get { return (_txtInput.Text ?? "").Trim(); } }
+
+        public TextPromptDialog(string title, string labelText, string initValue)
+        {
+            this.Text = title;
+            this.Size = new Size(440, 175);
+            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Theme.BgWindow;
+            this.ForeColor = Theme.TextMain;
+            this.Font = new Font("Microsoft JhengHei UI", 9.5f);
+            Theme.ApplyAppIcon(this);
+            this.HandleCreated += delegate { Theme.ApplyDarkTitleBar(this); };
+
+            Label l = new Label { Text = labelText, ForeColor = Theme.TextMuted, Location = new Point(18, 18), AutoSize = true };
+            RoundedPanel wrap = Theme.CreateDarkTextBox(out _txtInput, 386, 30);
+            wrap.Location = new Point(18, 44);
+            _txtInput.Text = initValue ?? "";
+
+            Button btnOk = Theme.CreateFlatButton("OK", Theme.AccentGreen, Theme.TextDark, 92, 34);
+            btnOk.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
+            btnOk.Location = new Point(214, 90);
+            btnOk.Click += delegate
+            {
+                if (string.IsNullOrWhiteSpace(_txtInput.Text))
+                {
+                    MessageBox.Show("Please enter a name.", "Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+            };
+
+            Button btnCancel = Theme.CreateFlatButton("Cancel", Theme.BgControl, Theme.TextMain, 92, 34);
+            btnCancel.Location = new Point(312, 90);
+            btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
+
+            this.Controls.Add(l);
+            this.Controls.Add(wrap);
+            this.Controls.Add(btnOk);
+            this.Controls.Add(btnCancel);
+            this.AcceptButton = btnOk;
+            this.CancelButton = btnCancel;
+        }
+    }
+
     public class SettingsForm : Form
     {
         private readonly List<RootConfig> _roots;
-        private readonly List<RootConfig> _tools;
+        private readonly List<ToolTabConfig> _toolTabs;
         private readonly List<string> _excluded;
+        private readonly List<string> _tabOrder;
         private readonly int _cheatTabIndex;
         private readonly bool _lightMode;
 
@@ -752,7 +843,8 @@ namespace GameLauncherApp
         private DoubleBufferedGrid _gridRoots;
         private DoubleBufferedGrid _gridTools;
         private CheckBox _chkShowTabPaths;
-        private TextBox _txtCheatTabName;
+        private DarkComboBox _cmbToolTabs;
+        private bool _suppressToolTabChange = false;
         private TextBox _txtLePath;
         private ListBox _lstExcluded;
 
@@ -761,8 +853,10 @@ namespace GameLauncherApp
 
         public SettingsForm(LauncherConfig current)
         {
+            current.EnsureMigrated("Tools");
             _cheatTabIndex = current.CheatTabIndex;
             _lightMode = current.LightMode;
+            _tabOrder = current.TabOrder != null ? new List<string>(current.TabOrder) : new List<string>();
             _roots = new List<RootConfig>();
             if (current.Roots != null)
             {
@@ -770,11 +864,20 @@ namespace GameLauncherApp
                     _roots.Add(new RootConfig { Name = r.Name, Path = r.Path });
             }
 
-            _tools = new List<RootConfig>();
-            if (current.CheatTools != null)
+            _toolTabs = new List<ToolTabConfig>();
+            if (current.ToolTabs != null)
             {
-                foreach (RootConfig t in current.CheatTools)
-                    _tools.Add(new RootConfig { Name = t.Name, Path = t.Path });
+                foreach (ToolTabConfig tt in current.ToolTabs)
+                {
+                    if (tt == null || string.IsNullOrWhiteSpace(tt.Name)) continue;
+                    ToolTabConfig copy = new ToolTabConfig { Name = tt.Name };
+                    if (tt.Tools != null)
+                    {
+                        foreach (RootConfig t in tt.Tools)
+                            copy.Tools.Add(new RootConfig { Name = t.Name, Path = t.Path });
+                    }
+                    _toolTabs.Add(copy);
+                }
             }
 
             _excluded = new List<string>();
@@ -843,7 +946,7 @@ namespace GameLauncherApp
             layout.Controls.Add(host, 0, 1);
 
             BuildRootsPanel(host, current.ShowTabPaths);
-            BuildToolsPanel(host, current.CheatTabName ?? "");
+            BuildToolsPanel(host);
             BuildLePanel(host, current.LocaleEmulatorPath ?? "");
             BuildExcludedPanel(host);
 
@@ -944,7 +1047,7 @@ namespace GameLauncherApp
             host.Controls.Add(_pnlRoots);
         }
 
-        private void BuildToolsPanel(Panel host, string tabName)
+        private void BuildToolsPanel(Panel host)
         {
             _pnlTools = new Panel { Dock = DockStyle.Fill, Visible = false };
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
@@ -953,19 +1056,30 @@ namespace GameLauncherApp
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             _pnlTools.Controls.Add(t);
 
-            TableLayoutPanel nameRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
-            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
-            nameRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            nameRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            Label l = new Label { Text = "Tools tab display name (shown when tools exist):", ForeColor = Theme.TextMuted, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 8, 0) };
-            Panel pName = Theme.CreateDarkTextBox(out _txtCheatTabName, 200, 30);
-            pName.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            pName.Margin = new Padding(0);
-            _txtCheatTabName.Text = tabName;
-            nameRow.Controls.Add(l, 0, 0);
-            nameRow.Controls.Add(pName, 1, 0);
-            t.Controls.Add(nameRow, 0, 0);
+            FlowLayoutPanel tabMgr = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 2, 0, 4), Margin = new Padding(0), WrapContents = false };
+            Label l = new Label { Text = "Tool Tab:", ForeColor = Theme.TextMuted, AutoSize = true, Margin = new Padding(0, 7, 6, 0) };
+            _cmbToolTabs = new DarkComboBox { Width = 175, Margin = new Padding(0, 2, 10, 0) };
+            _cmbToolTabs.SelectedIndexChanged += delegate
+            {
+                if (!_suppressToolTabChange) RefreshCurrentToolTabGrid(0);
+            };
+
+            Button bNewTab = Theme.CreateFlatButton("+ New Tool Tab", Theme.AccentBlue, Theme.TextDark, 128, 30);
+            bNewTab.Font = new Font("Microsoft JhengHei UI", 9f, FontStyle.Bold);
+            bNewTab.Click += delegate { AddToolTab(); };
+
+            Button bRenameTab = Theme.CreateFlatButton("Rename", Theme.BgControl, Theme.TextMain, 78, 30);
+            bRenameTab.Click += delegate { RenameCurrentToolTab(); };
+
+            Button bDelTab = Theme.CreateFlatButton("✕ Del Tab", Theme.BgControl, Theme.AccentRed, 98, 30);
+            bDelTab.Click += delegate { RemoveCurrentToolTab(); };
+
+            tabMgr.Controls.Add(l);
+            tabMgr.Controls.Add(_cmbToolTabs);
+            tabMgr.Controls.Add(bNewTab);
+            tabMgr.Controls.Add(bRenameTab);
+            tabMgr.Controls.Add(bDelTab);
+            t.Controls.Add(tabMgr, 0, 0);
 
             _gridTools = new DoubleBufferedGrid { Dock = DockStyle.Fill };
             Theme.StyleDataGrid(_gridTools);
@@ -983,13 +1097,13 @@ namespace GameLauncherApp
             bEdit.Click += delegate { EditTool(); };
 
             Button bUp = Theme.CreateFlatButton("▲ Up", Theme.BgControl, Theme.TextMain, 78, 32);
-            bUp.Click += delegate { MoveItem(_tools, _gridTools, -1); };
+            bUp.Click += delegate { MoveToolItem(-1); };
 
             Button bDown = Theme.CreateFlatButton("▼ Down", Theme.BgControl, Theme.TextMain, 78, 32);
-            bDown.Click += delegate { MoveItem(_tools, _gridTools, 1); };
+            bDown.Click += delegate { MoveToolItem(1); };
 
             Button bDel = Theme.CreateFlatButton("✕ Remove", Theme.BgControl, Theme.AccentRed, 78, 32);
-            bDel.Click += delegate { RemoveItem(_tools, _gridTools); };
+            bDel.Click += delegate { RemoveToolItem(); };
 
             bar.Controls.Add(bAdd);
             bar.Controls.Add(bEdit);
@@ -998,8 +1112,94 @@ namespace GameLauncherApp
             bar.Controls.Add(bDel);
             t.Controls.Add(bar, 0, 2);
 
-            RefreshGrid(_gridTools, _tools, 0);
+            RefreshToolTabsDropdown(0);
             host.Controls.Add(_pnlTools);
+        }
+
+        private ToolTabConfig GetSelectedToolTab()
+        {
+            int idx = _cmbToolTabs.SelectedIndex;
+            if (idx < 0 || idx >= _toolTabs.Count) return null;
+            return _toolTabs[idx];
+        }
+
+        private void RefreshToolTabsDropdown(int selectIdx)
+        {
+            _suppressToolTabChange = true;
+            _cmbToolTabs.Items.Clear();
+            foreach (ToolTabConfig tt in _toolTabs)
+            {
+                _cmbToolTabs.Items.Add(tt.Name);
+            }
+            if (_cmbToolTabs.Items.Count > 0)
+            {
+                _cmbToolTabs.SelectedIndex = Math.Max(0, Math.Min(selectIdx, _cmbToolTabs.Items.Count - 1));
+            }
+            _suppressToolTabChange = false;
+            RefreshCurrentToolTabGrid(0);
+        }
+
+        private void RefreshCurrentToolTabGrid(int selectRow)
+        {
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null)
+            {
+                _gridTools.DataSource = null;
+                return;
+            }
+            RefreshGrid(_gridTools, cur.Tools, selectRow);
+        }
+
+        private void AddToolTab()
+        {
+            using (TextPromptDialog dlg = new TextPromptDialog("Add Tool Tab", "Enter a name for the new tool tab (e.g. Tools, Translators):", ""))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    if (_toolTabs.Any(x => x.Name.Equals(dlg.ResultText, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        MessageBox.Show("A tool tab with this name already exists.", "Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    _toolTabs.Add(new ToolTabConfig { Name = dlg.ResultText });
+                    RefreshToolTabsDropdown(_toolTabs.Count - 1);
+                }
+            }
+        }
+
+        private void RenameCurrentToolTab()
+        {
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null) return;
+            int idx = _cmbToolTabs.SelectedIndex;
+            using (TextPromptDialog dlg = new TextPromptDialog("Rename Tool Tab", "Enter new tab name:", cur.Name))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    if (!cur.Name.Equals(dlg.ResultText, StringComparison.OrdinalIgnoreCase) &&
+                        _toolTabs.Any(x => x.Name.Equals(dlg.ResultText, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        MessageBox.Show("A tool tab with this name already exists.", "Notice", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                    string oldKey = "T:" + cur.Name;
+                    string newKey = "T:" + dlg.ResultText;
+                    for (int i = 0; i < _tabOrder.Count; i++)
+                    {
+                        if (_tabOrder[i].Equals(oldKey, StringComparison.OrdinalIgnoreCase)) _tabOrder[i] = newKey;
+                    }
+                    cur.Name = dlg.ResultText;
+                    RefreshToolTabsDropdown(idx);
+                }
+            }
+        }
+
+        private void RemoveCurrentToolTab()
+        {
+            int idx = _cmbToolTabs.SelectedIndex;
+            if (idx < 0 || idx >= _toolTabs.Count) return;
+            _toolTabs.RemoveAt(idx);
+            RefreshToolTabsDropdown(idx);
         }
 
         private void BuildLePanel(Panel host, string lePath)
@@ -1181,30 +1381,52 @@ namespace GameLauncherApp
 
         private void AddTool()
         {
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null)
+            {
+                AddToolTab();
+                cur = GetSelectedToolTab();
+                if (cur == null) return;
+            }
             using (ItemEditDialog dlg = new ItemEditDialog("Add Tool", "Tool Name:", "File Path:", "", "", false))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
-                    _tools.Add(new RootConfig { Name = dlg.ResultName, Path = dlg.ResultPath });
-                    RefreshGrid(_gridTools, _tools, _tools.Count - 1);
+                    cur.Tools.Add(new RootConfig { Name = dlg.ResultName, Path = dlg.ResultPath });
+                    RefreshCurrentToolTabGrid(cur.Tools.Count - 1);
                 }
             }
         }
 
         private void EditTool()
         {
-            if (_gridTools.SelectedRows.Count == 0) return;
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null || _gridTools.SelectedRows.Count == 0) return;
             int idx = _gridTools.SelectedRows[0].Index;
-            RootConfig item = _tools[idx];
+            RootConfig item = cur.Tools[idx];
             using (ItemEditDialog dlg = new ItemEditDialog("Edit Tool", "Tool Name:", "File Path:", item.Name, item.Path, false))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
                     item.Name = dlg.ResultName;
                     item.Path = dlg.ResultPath;
-                    RefreshGrid(_gridTools, _tools, idx);
+                    RefreshCurrentToolTabGrid(idx);
                 }
             }
+        }
+
+        private void MoveToolItem(int delta)
+        {
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null) return;
+            MoveItem(cur.Tools, _gridTools, delta);
+        }
+
+        private void RemoveToolItem()
+        {
+            ToolTabConfig cur = GetSelectedToolTab();
+            if (cur == null) return;
+            RemoveItem(cur.Tools, _gridTools);
         }
 
         private void MoveItem(List<RootConfig> list, DataGridView grid, int delta)
@@ -1257,17 +1479,17 @@ namespace GameLauncherApp
 
         private void SaveAndClose()
         {
-            string tabName = (_txtCheatTabName.Text ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(tabName) && _tools.Count > 0) tabName = "Tools";
             UpdatedConfig = new LauncherConfig
             {
                 LocaleEmulatorPath = _txtLePath.Text.Trim(),
-                CheatTabName = tabName,
+                CheatTabName = "",
                 CheatTabIndex = _cheatTabIndex,
                 ShowTabPaths = _chkShowTabPaths.Checked,
                 LightMode = _lightMode,
                 Roots = new List<RootConfig>(_roots),
-                CheatTools = new List<RootConfig>(_tools),
+                CheatTools = new List<RootConfig>(),
+                ToolTabs = new List<ToolTabConfig>(_toolTabs),
+                TabOrder = new List<string>(_tabOrder),
                 ExcludedPaths = new List<string>(_excluded)
             };
             this.DialogResult = DialogResult.OK;
@@ -1287,7 +1509,7 @@ namespace GameLauncherApp
 
         private static readonly HashSet<string> ExactIgnoredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "data", "www", "img", "audio", "assets", "omake", "mac", "movies", "js", "fonts", "css",
+            "data", "www", "img", "audio", "assets", "resources", "omake", "mac", "movies", "js", "fonts", "css",
             "locales", "logs", "swiftshader", "monobleedingedge", "plugins", "save", "saves", "savedata",
             "dlc", "mods", "mod", "cg", "bgm", "se", "voice"
         };
@@ -1505,21 +1727,6 @@ namespace GameLauncherApp
             {
                 if (string.IsNullOrWhiteSpace(root.Path) || !Directory.Exists(root.Path)) continue;
 
-                // Support directly pointing a tab to a single game folder (e.g. Karryn's Prison\nw.exe)
-                string rootTrimmed = root.Path.TrimEnd('\\', '/');
-                string rootFolderName = Path.GetFileName(rootTrimmed);
-                if (string.IsNullOrWhiteSpace(rootFolderName)) rootFolderName = root.Name;
-                string rootCleanName = Regex.Replace(rootFolderName, @"^\[未玩\]\s*", "").Trim();
-                if (string.IsNullOrWhiteSpace(rootCleanName)) rootCleanName = rootFolderName;
-
-                string rootDirectExe = SelectBestExecutable(root.Path, rootCleanName);
-                bool isRootFlashHelper = rootDirectExe != null && Path.GetFileName(rootDirectExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase);
-                if (rootDirectExe != null && !isRootFlashHelper)
-                {
-                    results.Add(CreateEntry(root.Name, "Standalone", rootCleanName, rootFolderName, rootTrimmed, rootDirectExe, "", prefs));
-                    continue;
-                }
-
                 string[] l1Dirs;
                 try
                 {
@@ -1528,7 +1735,34 @@ namespace GameLauncherApp
                 }
                 catch
                 {
-                    continue;
+                    l1Dirs = new string[0];
+                }
+
+                // Count non-ignored, non-excluded subdirectories to distinguish a single game folder from a multi-game container
+                int nonIgnoredSubCount = 0;
+                foreach (string d in l1Dirs)
+                {
+                    if (excluded.Contains(NormalizePath(d))) continue;
+                    string dn = Path.GetFileName(d);
+                    if (!IsIgnoredSubFolder(dn)) nonIgnoredSubCount++;
+                }
+
+                // Only treat root.Path itself as a single game folder when it has NO non-ignored game subdirectories
+                if (nonIgnoredSubCount == 0)
+                {
+                    string rootTrimmed = root.Path.TrimEnd('\\', '/');
+                    string rootFolderName = Path.GetFileName(rootTrimmed);
+                    if (string.IsNullOrWhiteSpace(rootFolderName)) rootFolderName = root.Name;
+                    string rootCleanName = Regex.Replace(rootFolderName, @"^\[未玩\]\s*", "").Trim();
+                    if (string.IsNullOrWhiteSpace(rootCleanName)) rootCleanName = rootFolderName;
+
+                    string rootDirectExe = SelectBestExecutable(root.Path, rootCleanName);
+                    bool isRootFlashHelper = rootDirectExe != null && Path.GetFileName(rootDirectExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase);
+                    if (rootDirectExe != null && !isRootFlashHelper)
+                    {
+                        results.Add(CreateEntry(root.Name, "Standalone", rootCleanName, rootFolderName, rootTrimmed, rootDirectExe, "", prefs));
+                        continue;
+                    }
                 }
 
                 foreach (string dir in l1Dirs)
@@ -1812,8 +2046,6 @@ namespace GameLauncherApp
 
     public class MainForm : Form
     {
-        private const string CheatTabKey = "__CHEAT_TAB__";
-
         private readonly string _baseDir;
         private readonly string _configPath;
         private readonly string _cachePath;
@@ -1823,7 +2055,7 @@ namespace GameLauncherApp
         private LauncherConfig _config = new LauncherConfig();
         private Dictionary<string, UserPref> _prefs = new Dictionary<string, UserPref>(StringComparer.OrdinalIgnoreCase);
         private List<GameEntry> _allGames = new List<GameEntry>();
-        private List<GameEntry> _cheatTools = new List<GameEntry>();
+        private readonly Dictionary<string, List<GameEntry>> _toolTabEntries = new Dictionary<string, List<GameEntry>>(StringComparer.OrdinalIgnoreCase);
         private List<GameEntry> _filteredGames = new List<GameEntry>();
         private string _activeTabKey = "";
         private bool _suppressFilter = false;
@@ -1855,6 +2087,7 @@ namespace GameLauncherApp
         private DarkComboBox _cmbGroup;
         private TextBox _txtSearch;
         private DoubleBufferedGrid _grid;
+        private DataGridViewCheckBoxColumn _colSelect;
         private RoundedPanel _actionBar;
         private Label _lblSelected;
         private Button _btnLaunchNormal;
@@ -1863,6 +2096,7 @@ namespace GameLauncherApp
         private Button _btnOpenFolder;
         private Button _btnChangeExe;
         private Button _btnRepairBat;
+        private Button _btnExcludeChecked;
         private Label _lblStatus;
         private Label _lblLicenseNotice;
 
@@ -2015,18 +2249,32 @@ namespace GameLauncherApp
             _grid.Dock = DockStyle.Fill;
             _grid.Margin = new Padding(0, 10, 0, 10);
             Theme.StyleDataGrid(_grid);
+            _grid.ReadOnly = false;
 
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tab", DataPropertyName = "Category", Width = 86 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Game Name", DataPropertyName = "DisplayName", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Group", DataPropertyName = "SubGroup", Width = 145 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Engine", DataPropertyName = "Engine", Width = 92 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Default", DataPropertyName = "DefaultMode", Width = 86 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Executable", DataPropertyName = "ExeName", Width = 210 });
+            _colSelect = new DataGridViewCheckBoxColumn { HeaderText = "Excl.", DataPropertyName = "Selected", Width = 50, ReadOnly = false };
+            _grid.Columns.Add(_colSelect);
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tab", DataPropertyName = "Category", Width = 86, ReadOnly = true });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Game Name", DataPropertyName = "DisplayName", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Group", DataPropertyName = "SubGroup", Width = 145, ReadOnly = true });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Engine", DataPropertyName = "Engine", Width = 92, ReadOnly = true });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Default", DataPropertyName = "DefaultMode", Width = 86, ReadOnly = true });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Executable", DataPropertyName = "ExeName", Width = 210, ReadOnly = true });
 
             _grid.SelectionChanged += delegate { UpdateSelectionUI(); };
+            _grid.CurrentCellDirtyStateChanged += delegate
+            {
+                if (_grid.IsCurrentCellDirty && _grid.CurrentCell != null && _grid.CurrentCell.ColumnIndex == 0)
+                {
+                    _grid.CommitEdit(DataGridViewDataErrorContexts.Commit);
+                }
+            };
+            _grid.CellValueChanged += delegate(object s, DataGridViewCellEventArgs e)
+            {
+                if (e.RowIndex >= 0 && e.ColumnIndex == 0) UpdateExcludeButtonState();
+            };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
             {
-                if (e.RowIndex >= 0)
+                if (e.RowIndex >= 0 && e.ColumnIndex > 0)
                 {
                     GameEntry sel = GetSelectedGame();
                     if (sel != null) LaunchGame(sel, sel.UseLE);
@@ -2080,12 +2328,17 @@ namespace GameLauncherApp
             _btnRepairBat.Enabled = false;
             _btnRepairBat.Click += delegate { RepairBatFlow(); };
 
+            _btnExcludeChecked = Theme.CreateFlatButton("🚫 Exclude", Theme.BgControl, Theme.AccentRed, 134, 34);
+            _btnExcludeChecked.Enabled = false;
+            _btnExcludeChecked.Click += delegate { ExcludeCheckedGames(); };
+
             btnRow.Controls.Add(_btnLaunchNormal);
             btnRow.Controls.Add(_btnLaunchLE);
             btnRow.Controls.Add(_btnToggleDefault);
             btnRow.Controls.Add(_btnOpenFolder);
             btnRow.Controls.Add(_btnChangeExe);
             btnRow.Controls.Add(_btnRepairBat);
+            btnRow.Controls.Add(_btnExcludeChecked);
 
             _actionBar.Controls.Add(_lblSelected);
             _actionBar.Controls.Add(btnRow);
@@ -2115,6 +2368,20 @@ namespace GameLauncherApp
             root.Controls.Add(statusBar, 0, 5);
         }
 
+        private bool IsToolTabKey(string key)
+        {
+            return !string.IsNullOrEmpty(key) && key.StartsWith("T:", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private string GetActiveGameCategory()
+        {
+            if (!string.IsNullOrEmpty(_activeTabKey) && _activeTabKey.StartsWith("G:", StringComparison.OrdinalIgnoreCase))
+            {
+                return _activeTabKey.Substring(2);
+            }
+            return "";
+        }
+
         private void RebuildCategoryTabs()
         {
             _tabFlow.SuspendLayout();
@@ -2124,15 +2391,17 @@ namespace GameLauncherApp
 
             Dictionary<string, string> labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, string> tooltips = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<string> naturalOrder = new List<string>();
+
             if (_config.Roots != null)
             {
                 foreach (RootConfig r in _config.Roots)
                 {
                     if (r == null || string.IsNullOrWhiteSpace(r.Name)) continue;
-                    string key = r.Name;
+                    string key = "G:" + r.Name;
                     if (!labels.ContainsKey(key))
                     {
-                        _tabOrder.Add(key);
+                        naturalOrder.Add(key);
                         labels[key] = (_config.ShowTabPaths && !string.IsNullOrWhiteSpace(r.Path))
                             ? string.Format("{0} ({1})", r.Name, r.Path)
                             : r.Name;
@@ -2141,18 +2410,50 @@ namespace GameLauncherApp
                 }
             }
 
-            if (_config.CheatTools != null && _config.CheatTools.Count > 0)
+            List<string> toolKeys = new List<string>();
+            if (_config.ToolTabs != null)
             {
-                string cheatName = string.IsNullOrWhiteSpace(_config.CheatTabName) ? "Tools" : _config.CheatTabName;
-                labels[CheatTabKey] = cheatName;
-                int insertAt = _config.CheatTabIndex;
-                if (insertAt < 0 || insertAt > _tabOrder.Count)
+                foreach (ToolTabConfig tt in _config.ToolTabs)
                 {
-                    _tabOrder.Add(CheatTabKey);
+                    if (tt == null || string.IsNullOrWhiteSpace(tt.Name)) continue;
+                    string key = "T:" + tt.Name;
+                    if (!labels.ContainsKey(key))
+                    {
+                        toolKeys.Add(key);
+                        labels[key] = tt.Name;
+                    }
                 }
-                else
+            }
+
+            if (_config.TabOrder != null && _config.TabOrder.Count > 0)
+            {
+                foreach (string k in _config.TabOrder)
                 {
-                    _tabOrder.Insert(insertAt, CheatTabKey);
+                    if (labels.ContainsKey(k) && !_tabOrder.Contains(k)) _tabOrder.Add(k);
+                }
+                foreach (string k in naturalOrder)
+                {
+                    if (!_tabOrder.Contains(k)) _tabOrder.Add(k);
+                }
+                foreach (string k in toolKeys)
+                {
+                    if (!_tabOrder.Contains(k)) _tabOrder.Add(k);
+                }
+            }
+            else
+            {
+                _tabOrder.AddRange(naturalOrder);
+                int insertAt = _config.CheatTabIndex;
+                for (int i = 0; i < toolKeys.Count; i++)
+                {
+                    if (i == 0 && insertAt >= 0 && insertAt <= _tabOrder.Count)
+                    {
+                        _tabOrder.Insert(insertAt, toolKeys[i]);
+                    }
+                    else
+                    {
+                        _tabOrder.Add(toolKeys[i]);
+                    }
                 }
             }
 
@@ -2307,33 +2608,35 @@ namespace GameLauncherApp
         private void PersistTabOrderToConfig()
         {
             if (_config.Roots == null) _config.Roots = new List<RootConfig>();
+            if (_config.ToolTabs == null) _config.ToolTabs = new List<ToolTabConfig>();
+
             Dictionary<string, RootConfig> rootMap = new Dictionary<string, RootConfig>(StringComparer.OrdinalIgnoreCase);
             foreach (RootConfig r in _config.Roots)
             {
-                if (r != null && !string.IsNullOrWhiteSpace(r.Name) && !rootMap.ContainsKey(r.Name))
-                {
-                    rootMap[r.Name] = r;
-                }
+                if (r != null && !string.IsNullOrWhiteSpace(r.Name) && !rootMap.ContainsKey("G:" + r.Name))
+                    rootMap["G:" + r.Name] = r;
+            }
+
+            Dictionary<string, ToolTabConfig> toolMap = new Dictionary<string, ToolTabConfig>(StringComparer.OrdinalIgnoreCase);
+            foreach (ToolTabConfig tt in _config.ToolTabs)
+            {
+                if (tt != null && !string.IsNullOrWhiteSpace(tt.Name) && !toolMap.ContainsKey("T:" + tt.Name))
+                    toolMap["T:" + tt.Name] = tt;
             }
 
             List<RootConfig> newRoots = new List<RootConfig>();
-            int newCheatIdx = -1;
-            for (int i = 0; i < _tabOrder.Count; i++)
+            List<ToolTabConfig> newTools = new List<ToolTabConfig>();
+            foreach (string key in _tabOrder)
             {
-                string key = _tabOrder[i];
-                if (key == CheatTabKey)
-                {
-                    newCheatIdx = i;
-                }
-                else
-                {
-                    RootConfig rc;
-                    if (rootMap.TryGetValue(key, out rc)) newRoots.Add(rc);
-                }
+                RootConfig rc;
+                ToolTabConfig tc;
+                if (rootMap.TryGetValue(key, out rc)) newRoots.Add(rc);
+                else if (toolMap.TryGetValue(key, out tc)) newTools.Add(tc);
             }
 
             _config.Roots = newRoots;
-            _config.CheatTabIndex = newCheatIdx;
+            _config.ToolTabs = newTools;
+            _config.TabOrder = new List<string>(_tabOrder);
             SaveConfig();
         }
 
@@ -2432,6 +2735,8 @@ namespace GameLauncherApp
             _btnChangeExe.ForeColor = Theme.TextMain;
             _btnRepairBat.BackColor = Theme.BgControl;
             _btnRepairBat.ForeColor = Theme.TextMain;
+            _btnExcludeChecked.BackColor = Theme.BgControl;
+            _btnExcludeChecked.ForeColor = Theme.AccentRed;
 
             _lblStatus.ForeColor = Theme.TextMuted;
             _lblLicenseNotice.ForeColor = Theme.TextMuted;
@@ -2450,7 +2755,7 @@ namespace GameLauncherApp
                         _config = new LauncherConfig();
                         _prefs = new Dictionary<string, UserPref>(StringComparer.OrdinalIgnoreCase);
                         _allGames = new List<GameEntry>();
-                        _cheatTools = new List<GameEntry>();
+                        _toolTabEntries.Clear();
                         _activeTabKey = "";
                         Theme.SetLightMode(false);
                         SaveConfig();
@@ -2480,6 +2785,7 @@ namespace GameLauncherApp
                 string raw = File.ReadAllText(_configPath, Encoding.UTF8);
                 _config = _json.Deserialize<LauncherConfig>(raw) ?? new LauncherConfig();
             }
+            _config.EnsureMigrated("Tools");
 
             _prefs = new Dictionary<string, UserPref>(StringComparer.OrdinalIgnoreCase);
             if (File.Exists(_prefsPath))
@@ -2528,6 +2834,7 @@ namespace GameLauncherApp
                     {
                         foreach (GameEntry g in loaded)
                         {
+                            g.Selected = false;
                             UserPref p;
                             if (_prefs.TryGetValue(GameScanner.NormalizePath(g.GameFolder), out p) && p != null)
                             {
@@ -2559,45 +2866,55 @@ namespace GameLauncherApp
             PopulateFilters();
             ApplyFilter();
             UpdateSelectionUI();
-            _lblStatus.Text = string.Format("Ready ({0} games, {1} tools loaded)", _allGames.Count, _cheatTools.Count);
+            int totalTools = _toolTabEntries.Values.Sum(x => x.Count);
+            _lblStatus.Text = string.Format("Ready ({0} games, {1} tools loaded)", _allGames.Count, totalTools);
         }
 
         private void BuildCheatToolEntries()
         {
-            _cheatTools = new List<GameEntry>();
-            if (_config == null || _config.CheatTools == null) return;
-            string tabLabel = string.IsNullOrWhiteSpace(_config.CheatTabName) ? "Tools" : _config.CheatTabName;
+            _toolTabEntries.Clear();
+            if (_config == null || _config.ToolTabs == null) return;
 
-            foreach (RootConfig t in _config.CheatTools)
+            foreach (ToolTabConfig tt in _config.ToolTabs)
             {
-                if (t == null || string.IsNullOrWhiteSpace(t.Path)) continue;
-                string folder = Path.GetDirectoryName(t.Path) ?? "";
-                string key = GameScanner.NormalizePath(folder);
-                UserPref p;
-                bool useLE = false;
-                string finalExe = t.Path;
-                if (_prefs.TryGetValue(key, out p) && p != null)
+                if (tt == null || string.IsNullOrWhiteSpace(tt.Name)) continue;
+                string tabKey = "T:" + tt.Name;
+                List<GameEntry> list = new List<GameEntry>();
+                if (tt.Tools != null)
                 {
-                    useLE = p.UseLE;
-                    if (!string.IsNullOrWhiteSpace(p.CustomExe) && File.Exists(p.CustomExe))
+                    foreach (RootConfig t in tt.Tools)
                     {
-                        finalExe = p.CustomExe;
+                        if (t == null || string.IsNullOrWhiteSpace(t.Path)) continue;
+                        string folder = Path.GetDirectoryName(t.Path) ?? "";
+                        string key = GameScanner.NormalizePath(folder);
+                        UserPref p;
+                        bool useLE = false;
+                        string finalExe = t.Path;
+                        if (_prefs.TryGetValue(key, out p) && p != null)
+                        {
+                            useLE = p.UseLE;
+                            if (!string.IsNullOrWhiteSpace(p.CustomExe) && File.Exists(p.CustomExe))
+                            {
+                                finalExe = p.CustomExe;
+                            }
+                        }
+                        list.Add(new GameEntry
+                        {
+                            Category = tt.Name,
+                            SubGroup = "Tools",
+                            DisplayName = string.IsNullOrWhiteSpace(t.Name) ? Path.GetFileNameWithoutExtension(finalExe) : t.Name,
+                            FolderName = t.Name ?? "",
+                            GameFolder = folder,
+                            ExePath = finalExe,
+                            ExeName = Path.GetFileName(finalExe),
+                            Engine = "Tools",
+                            UseLE = useLE,
+                            DefaultMode = useLE ? "LE" : "Normal",
+                            FlashPlayer = ""
+                        });
                     }
                 }
-                _cheatTools.Add(new GameEntry
-                {
-                    Category = tabLabel,
-                    SubGroup = "Tools",
-                    DisplayName = string.IsNullOrWhiteSpace(t.Name) ? Path.GetFileNameWithoutExtension(finalExe) : t.Name,
-                    FolderName = t.Name ?? "",
-                    GameFolder = folder,
-                    ExePath = finalExe,
-                    ExeName = Path.GetFileName(finalExe),
-                    Engine = "Tools",
-                    UseLE = useLE,
-                    DefaultMode = useLE ? "LE" : "Normal",
-                    FlashPlayer = ""
-                });
+                _toolTabEntries[tabKey] = list;
             }
         }
 
@@ -2632,7 +2949,8 @@ namespace GameLauncherApp
                     PopulateFilters();
                     ApplyFilter();
                     UpdateSelectionUI();
-                    _lblStatus.Text = string.Format("Rescan complete ({0} games, {1} tools)", _allGames.Count, _cheatTools.Count);
+                    int totalTools = _toolTabEntries.Values.Sum(x => x.Count);
+                    _lblStatus.Text = string.Format("Rescan complete ({0} games, {1} tools)", _allGames.Count, totalTools);
                 });
             });
         }
@@ -2644,13 +2962,14 @@ namespace GameLauncherApp
             string prevGrp = _cmbGroup.SelectedItem as string;
 
             List<GameEntry> scopeGames;
-            if (_tabButtons.Count == 0 || _activeTabKey == CheatTabKey || string.IsNullOrEmpty(_activeTabKey))
+            string activeCat = GetActiveGameCategory();
+            if (_tabButtons.Count == 0 || IsToolTabKey(_activeTabKey) || string.IsNullOrEmpty(activeCat))
             {
                 scopeGames = new List<GameEntry>();
             }
             else
             {
-                scopeGames = _allGames.Where(g => g.Category == _activeTabKey).ToList();
+                scopeGames = _allGames.Where(g => g.Category == activeCat).ToList();
             }
 
             _cmbEngine.Items.Clear();
@@ -2698,9 +3017,13 @@ namespace GameLauncherApp
             }
 
             string kw = (_txtSearch.Text ?? "").Trim().ToLowerInvariant();
-            if (_activeTabKey == CheatTabKey)
+            if (IsToolTabKey(_activeTabKey))
             {
-                _filteredGames = _cheatTools.Where(delegate(GameEntry g)
+                _colSelect.Visible = false;
+                List<GameEntry> tabTools;
+                if (!_toolTabEntries.TryGetValue(_activeTabKey, out tabTools)) tabTools = new List<GameEntry>();
+
+                _filteredGames = tabTools.Where(delegate(GameEntry g)
                 {
                     if (!string.IsNullOrEmpty(kw))
                     {
@@ -2712,11 +3035,13 @@ namespace GameLauncherApp
 
                 _grid.DataSource = null;
                 _grid.DataSource = _filteredGames;
-                _lblCount.Text = string.Format("Showing {0} / {1} tools", _filteredGames.Count, _cheatTools.Count);
+                _lblCount.Text = string.Format("Showing {0} / {1} tools", _filteredGames.Count, tabTools.Count);
                 UpdateSelectionUI();
                 return;
             }
 
+            _colSelect.Visible = true;
+            string activeCat = GetActiveGameCategory();
             string eng = _cmbEngine.SelectedItem as string;
             if (eng == "All Engines") eng = "";
             string grp = _cmbGroup.SelectedItem as string;
@@ -2724,7 +3049,7 @@ namespace GameLauncherApp
 
             _filteredGames = _allGames.Where(delegate(GameEntry g)
             {
-                if (!string.IsNullOrEmpty(_activeTabKey) && g.Category != _activeTabKey) return false;
+                if (!string.IsNullOrEmpty(activeCat) && g.Category != activeCat) return false;
                 if (!string.IsNullOrEmpty(eng) && g.Engine != eng) return false;
                 if (!string.IsNullOrEmpty(grp) && g.SubGroup != grp) return false;
                 if (!string.IsNullOrEmpty(kw))
@@ -2759,7 +3084,9 @@ namespace GameLauncherApp
             _btnToggleDefault.Enabled = has;
             _btnOpenFolder.Enabled = has;
             _btnChangeExe.Enabled = has;
-            _btnRepairBat.Enabled = (_activeTabKey != CheatTabKey && _tabButtons.Count > 0 && _allGames.Any(g => g.Category == _activeTabKey && g.ExePath != null && g.ExePath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)));
+            string activeCat = GetActiveGameCategory();
+            _btnRepairBat.Enabled = (!IsToolTabKey(_activeTabKey) && _tabButtons.Count > 0 && !string.IsNullOrEmpty(activeCat) && _allGames.Any(g => g.Category == activeCat && g.ExePath != null && g.ExePath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase)));
+            UpdateExcludeButtonState();
 
             if (has)
             {
@@ -2909,10 +3236,68 @@ namespace GameLauncherApp
             }
         }
 
+        private void UpdateExcludeButtonState()
+        {
+            if (IsToolTabKey(_activeTabKey) || _tabButtons.Count == 0)
+            {
+                _btnExcludeChecked.Enabled = false;
+                _btnExcludeChecked.Text = "🚫 Exclude";
+                return;
+            }
+            int checkedCount = _allGames.Count(g => g.Selected);
+            _btnExcludeChecked.Enabled = (checkedCount > 0);
+            _btnExcludeChecked.Text = checkedCount > 0 ? string.Format("🚫 Exclude ({0})", checkedCount) : "🚫 Exclude";
+        }
+
+        private void ExcludeCheckedGames()
+        {
+            List<GameEntry> checkedGames = _allGames.Where(g => g.Selected).ToList();
+            if (checkedGames.Count == 0) return;
+
+            StringBuilder sb = new StringBuilder();
+            sb.AppendFormat("Add the following {0} folder(s) to Excluded Paths?\n\n", checkedGames.Count);
+            int showMax = Math.Min(10, checkedGames.Count);
+            for (int i = 0; i < showMax; i++)
+            {
+                sb.AppendFormat("• {0}\n", checkedGames[i].GameFolder);
+            }
+            if (checkedGames.Count > showMax)
+            {
+                sb.AppendFormat("...and {0} more folder(s)\n", checkedGames.Count - showMax);
+            }
+            sb.Append("\n(* This only hides them from the launcher and never deletes any files on disk. You can un-exclude them anytime in Manage Tabs -> Excluded Paths.)");
+
+            DialogResult ans = MessageBox.Show(this, sb.ToString(), "Confirm Exclude", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (ans != DialogResult.Yes) return;
+
+            if (_config.ExcludedPaths == null) _config.ExcludedPaths = new List<string>();
+            HashSet<string> excludedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (GameEntry g in checkedGames)
+            {
+                if (!string.IsNullOrWhiteSpace(g.GameFolder))
+                {
+                    excludedFolders.Add(GameScanner.NormalizePath(g.GameFolder));
+                    if (!_config.ExcludedPaths.Any(x => GameScanner.NormalizePath(x) == GameScanner.NormalizePath(g.GameFolder)))
+                    {
+                        _config.ExcludedPaths.Add(g.GameFolder);
+                    }
+                }
+            }
+
+            SaveConfig();
+            _allGames.RemoveAll(g => excludedFolders.Contains(GameScanner.NormalizePath(g.GameFolder)));
+            SaveCache(_allGames);
+            PopulateFilters();
+            ApplyFilter();
+            UpdateSelectionUI();
+            _lblStatus.Text = string.Format("Added {0} folder(s) to Excluded Paths", checkedGames.Count);
+        }
+
         private void RepairBatFlow()
         {
+            string activeCat = GetActiveGameCategory();
             List<GameEntry> tabBats = _allGames.Where(g =>
-                g.Category == _activeTabKey &&
+                g.Category == activeCat &&
                 !string.IsNullOrWhiteSpace(g.ExePath) &&
                 g.ExePath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(g.ExePath)).ToList();
@@ -3064,7 +3449,25 @@ namespace GameLauncherApp
 
         private string FindMToolDirectory()
         {
-            // 1. Check configured CheatTools first
+            // 1. Check configured ToolTabs & legacy CheatTools first
+            if (_config != null && _config.ToolTabs != null)
+            {
+                foreach (ToolTabConfig tt in _config.ToolTabs)
+                {
+                    if (tt == null || tt.Tools == null) continue;
+                    foreach (RootConfig t in tt.Tools)
+                    {
+                        if (t != null && !string.IsNullOrWhiteSpace(t.Path) && File.Exists(t.Path))
+                        {
+                            if (t.Path.ToLowerInvariant().Contains("mtool"))
+                            {
+                                string resolved = ResolveMToolToolDir(t.Path);
+                                if (!string.IsNullOrEmpty(resolved)) return resolved;
+                            }
+                        }
+                    }
+                }
+            }
             if (_config != null && _config.CheatTools != null)
             {
                 foreach (RootConfig t in _config.CheatTools)
