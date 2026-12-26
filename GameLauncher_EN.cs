@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -204,33 +205,48 @@ namespace GameLauncherApp
             catch { }
         }
 
+        public static GraphicsPath CreateRoundedPath(Rectangle rect, int radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            int r = Math.Max(1, Math.Min(radius, Math.Min(rect.Width, rect.Height) / 2));
+            int d = r * 2;
+            path.AddArc(rect.X, rect.Y, d, d, 180, 90);
+            path.AddArc(rect.Right - d, rect.Y, d, d, 270, 90);
+            path.AddArc(rect.Right - d, rect.Bottom - d, d, d, 0, 90);
+            path.AddArc(rect.X, rect.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static Color AdjustColor(Color c, int delta)
+        {
+            int r = Math.Max(0, Math.Min(255, c.R + delta));
+            int g = Math.Max(0, Math.Min(255, c.G + delta));
+            int b = Math.Max(0, Math.Min(255, c.B + delta));
+            return Color.FromArgb(c.A, r, g, b);
+        }
+
         public static Button CreateFlatButton(string text, Color bg, Color fg, int width, int height)
         {
-            Button btn = new Button();
+            RoundedButton btn = new RoundedButton();
+            btn.CornerRadius = 9;
             btn.Text = text;
             btn.BackColor = bg;
             btn.ForeColor = fg;
-            btn.FlatStyle = FlatStyle.Flat;
-            btn.FlatAppearance.BorderSize = 0;
             btn.Size = new Size(width, height);
             btn.Cursor = Cursors.Hand;
-            btn.Margin = new Padding(0, 0, 8, 0);
+            btn.Margin = new Padding(0, 1, 8, 1);
             return btn;
         }
 
-        public static Panel CreateDarkTextBox(out TextBox inner, int width, int height)
+        public static RoundedPanel CreateDarkTextBox(out TextBox inner, int width, int height)
         {
-            Panel wrap = new Panel();
+            RoundedPanel wrap = new RoundedPanel();
+            wrap.CornerRadius = 9;
+            wrap.FillColor = BgControl;
+            wrap.DrawBorder = true;
             wrap.Size = new Size(width, height);
-            wrap.BackColor = BgControl;
-            wrap.Padding = new Padding(8, 6, 8, 5);
-            wrap.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (Pen p = new Pen(BorderColor, 1))
-                {
-                    pe.Graphics.DrawRectangle(p, 0, 0, wrap.Width - 1, wrap.Height - 1);
-                }
-            };
+            wrap.Padding = new Padding(10, 6, 10, 5);
             inner = new TextBox();
             inner.Dock = DockStyle.Fill;
             inner.BackColor = BgControl;
@@ -271,6 +287,145 @@ namespace GameLauncherApp
             grid.DefaultCellStyle.SelectionForeColor = TextSelected;
             grid.DefaultCellStyle.Padding = new Padding(6, 0, 6, 0);
             grid.AlternatingRowsDefaultCellStyle.BackColor = BgAltRow;
+        }
+    }
+
+    public class RoundedButton : Button
+    {
+        public int CornerRadius { get; set; }
+        private bool _hovered = false;
+        private bool _pressed = false;
+
+        public RoundedButton()
+        {
+            CornerRadius = 9;
+            this.FlatStyle = FlatStyle.Flat;
+            this.FlatAppearance.BorderSize = 0;
+            this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override bool ShowFocusCues { get { return false; } }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hovered = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hovered = false;
+            _pressed = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseDown(MouseEventArgs mevent)
+        {
+            if (mevent.Button == MouseButtons.Left) { _pressed = true; Invalidate(); }
+            base.OnMouseDown(mevent);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs mevent)
+        {
+            _pressed = false;
+            Invalidate();
+            base.OnMouseUp(mevent);
+        }
+
+        protected override void OnPaint(PaintEventArgs pevent)
+        {
+            Graphics g = pevent.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            Color parentBg = (this.Parent != null) ? this.Parent.BackColor : Theme.BgWindow;
+            if (parentBg == Color.Transparent && this.Parent != null && this.Parent.Parent != null)
+            {
+                parentBg = this.Parent.Parent.BackColor;
+            }
+            if (parentBg == Color.Transparent) parentBg = Theme.BgWindow;
+            g.Clear(parentBg);
+
+            Color fill = this.BackColor;
+            Color textCol = this.ForeColor;
+            if (!this.Enabled)
+            {
+                fill = Theme.IsLight ? Theme.AdjustColor(Theme.BgControl, 6) : Theme.AdjustColor(Theme.BgControl, -6);
+                textCol = Theme.TextMuted;
+            }
+            else if (_pressed)
+            {
+                fill = Theme.AdjustColor(fill, Theme.IsLight ? -18 : -14);
+            }
+            else if (_hovered)
+            {
+                fill = Theme.AdjustColor(fill, Theme.IsLight ? -10 : 14);
+            }
+
+            Rectangle rect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            if (rect.Width > 0 && rect.Height > 0)
+            {
+                using (GraphicsPath path = Theme.CreateRoundedPath(rect, CornerRadius))
+                using (SolidBrush br = new SolidBrush(fill))
+                {
+                    g.FillPath(br, path);
+                }
+            }
+
+            TextRenderer.DrawText(g, this.Text, this.Font, new Rectangle(0, 0, this.Width, this.Height), textCol,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+    }
+
+    public class RoundedPanel : Panel
+    {
+        public int CornerRadius { get; set; }
+        public Color FillColor { get; set; }
+        public bool DrawBorder { get; set; }
+
+        public RoundedPanel()
+        {
+            CornerRadius = 12;
+            FillColor = Theme.BgPanel;
+            DrawBorder = false;
+            this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color parentBg = (this.Parent != null) ? this.Parent.BackColor : Theme.BgWindow;
+            if (parentBg == Color.Transparent && this.Parent != null && this.Parent.Parent != null)
+            {
+                parentBg = this.Parent.Parent.BackColor;
+            }
+            if (parentBg == Color.Transparent) parentBg = Theme.BgWindow;
+            e.Graphics.Clear(parentBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            Rectangle rect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            if (rect.Width > 1 && rect.Height > 1)
+            {
+                using (GraphicsPath path = Theme.CreateRoundedPath(rect, CornerRadius))
+                using (SolidBrush br = new SolidBrush(FillColor))
+                {
+                    g.FillPath(br, path);
+                    if (DrawBorder)
+                    {
+                        using (Pen p = new Pen(Theme.BorderColor, 1))
+                        {
+                            g.DrawPath(p, path);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -342,18 +497,13 @@ namespace GameLauncherApp
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             this.Controls.Add(layout);
 
-            Panel boxWrap = new Panel
+            RoundedPanel boxWrap = new RoundedPanel
             {
+                CornerRadius = 12,
+                FillColor = Theme.BgPanel,
+                DrawBorder = true,
                 Dock = DockStyle.Fill,
-                BackColor = Theme.BgPanel,
                 Padding = new Padding(12)
-            };
-            boxWrap.Paint += delegate(object s, PaintEventArgs pe)
-            {
-                using (Pen p = new Pen(Theme.BorderColor, 1))
-                {
-                    pe.Graphics.DrawRectangle(p, 0, 0, boxWrap.Width - 1, boxWrap.Height - 1);
-                }
             };
 
             TextBox txtLog = new TextBox
@@ -370,7 +520,9 @@ namespace GameLauncherApp
                 Text =
                     "2026/12/26\r\n" +
                     "• Added Changelog button and dialog (placed to the left of the theme toggle button).\r\n" +
-                    "• Fixed mouse wheel scrolling on the game list (scrolls smoothly whenever hovering over the list).\r\n"
+                    "• Fixed mouse wheel scrolling on the game list (scrolls smoothly whenever hovering over the list).\r\n" +
+                    "• Added Pixel Game Maker engine detection with automatic window centering and resizable/maximizable frame unlock on launch.\r\n" +
+                    "• Refreshed overall UI with softer rounded cards, pill tabs, and rounded buttons.\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -428,6 +580,7 @@ namespace GameLauncherApp
             {
                 using (Graphics g = Graphics.FromHwnd(this.Handle))
                 {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
                     int btnWidth = SystemInformation.VerticalScrollBarWidth + 4;
                     Rectangle arrowBg = new Rectangle(this.Width - btnWidth, 1, btnWidth - 1, this.Height - 2);
                     using (SolidBrush b = new SolidBrush(Theme.BgControl))
@@ -438,9 +591,18 @@ namespace GameLauncherApp
                     {
                         g.DrawRectangle(innerPen, 1, 1, this.Width - 2, this.Height - 2);
                     }
+
+                    // Mask outer square corners with parent panel color for rounded look
+                    Color outerBg = Theme.BgPanel;
+                    Rectangle fullRect = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+                    using (GraphicsPath roundPath = Theme.CreateRoundedPath(fullRect, 9))
+                    using (Region outerRegion = new Region(new Rectangle(0, 0, this.Width, this.Height)))
+                    using (SolidBrush ob = new SolidBrush(outerBg))
                     using (Pen borderPen = new Pen(Theme.BorderColor, 1))
                     {
-                        g.DrawRectangle(borderPen, 0, 0, this.Width - 1, this.Height - 1);
+                        outerRegion.Exclude(roundPath);
+                        g.FillRegion(ob, outerRegion);
+                        g.DrawPath(borderPen, roundPath);
                     }
 
                     int cx = this.Width - (btnWidth / 2);
@@ -451,7 +613,6 @@ namespace GameLauncherApp
                         new Point(cx + 4, cy - 2),
                         new Point(cx, cy + 3)
                     };
-                    g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     using (SolidBrush ab = new SolidBrush(Theme.TextMuted))
                     {
                         g.FillPolygon(ab, tri);
@@ -676,7 +837,8 @@ namespace GameLauncherApp
             layout.Controls.Add(topBar, 0, 0);
 
             // Content host
-            Panel host = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgPanel, Padding = new Padding(12), Margin = new Padding(0, 6, 0, 10) };
+            RoundedPanel host = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(0, 6, 0, 10) };
+            host.BackColor = Theme.BgPanel;
             layout.Controls.Add(host, 0, 1);
 
             BuildRootsPanel(host, current.ShowTabPaths);
@@ -1209,7 +1371,7 @@ namespace GameLauncherApp
                 if (Directory.Exists(Path.Combine(folderPath, baseName + "_Data"))) score += 140;
 
                 if (low == "game.exe") score += 110;
-                else if (low == "gamepro.exe" || low == "game_start.exe" || low == "nw.exe" || low == "rpg_rt.exe" || low == "start.exe" || low == "play.exe") score += 95;
+                else if (low == "gamepro.exe" || low == "game_start.exe" || low == "nw.exe" || low == "rpg_rt.exe" || low == "player.exe" || low == "start.exe" || low == "play.exe") score += 95;
 
                 if (cleanDisplay.Length >= 2 && (baseLow == cleanDisplay || cleanDisplay.Contains(baseLow) || baseLow.Contains(cleanDisplay))) score += 65;
 
@@ -1308,6 +1470,10 @@ namespace GameLauncherApp
                     return "RPG Maker";
             }
             catch { }
+
+            if (File.Exists(Path.Combine(dir, "libcocos2d.dll")) &&
+                (File.Exists(Path.Combine(dir, "mozjs-33.dll")) || File.Exists(Path.Combine(dir, "player.exe")) || Directory.Exists(Path.Combine(dir, @"Resources\animations"))))
+                return "Pixel Game Maker";
 
             if (Directory.Exists(Path.Combine(dir, "renpy"))) return "Ren'Py";
             if (File.Exists(Path.Combine(dir, "Data.wolf")) || File.Exists(Path.Combine(dir, @"Data\BasicData\Game.dat")))
@@ -1450,6 +1616,182 @@ namespace GameLauncherApp
         }
     }
 
+    public static class PixelGameWindowHelper
+    {
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private const int GWL_STYLE = -16;
+        private const int WS_MAXIMIZEBOX = 0x00010000;
+        private const int WS_THICKFRAME = 0x00040000;
+        private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
+        private const uint SWP_FRAMECHANGED = 0x0020;
+
+        public static void ApplyCenterAndResizeAsync(string exePath, int directPid, DateTime launchTime, Action onApplied)
+        {
+            string targetProcName = Path.GetFileNameWithoutExtension(exePath) ?? "";
+            Task.Factory.StartNew(delegate
+            {
+                try
+                {
+                    IntPtr foundHwnd = IntPtr.Zero;
+                    for (int attempt = 0; attempt < 48; attempt++)
+                    {
+                        System.Threading.Thread.Sleep(250);
+                        HashSet<uint> candidatePids = new HashSet<uint>();
+                        if (directPid > 0) candidatePids.Add((uint)directPid);
+
+                        if (!string.IsNullOrEmpty(targetProcName))
+                        {
+                            try
+                            {
+                                Process[] procs = Process.GetProcessesByName(targetProcName);
+                                foreach (Process p in procs)
+                                {
+                                    try
+                                    {
+                                        if (p.StartTime >= launchTime.AddSeconds(-3))
+                                        {
+                                            candidatePids.Add((uint)p.Id);
+                                        }
+                                    }
+                                    catch
+                                    {
+                                        candidatePids.Add((uint)p.Id);
+                                    }
+                                    finally { p.Dispose(); }
+                                }
+                            }
+                            catch { }
+                        }
+
+                        if (candidatePids.Count == 0) continue;
+
+                        IntPtr hit = IntPtr.Zero;
+                        EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                        {
+                            if (!IsWindowVisible(hWnd)) return true;
+                            uint pid;
+                            GetWindowThreadProcessId(hWnd, out pid);
+                            if (!candidatePids.Contains(pid)) return true;
+                            RECT r;
+                            if (GetWindowRect(hWnd, out r))
+                            {
+                                int w = r.Right - r.Left;
+                                int h = r.Bottom - r.Top;
+                                if (w >= 200 && h >= 150)
+                                {
+                                    hit = hWnd;
+                                    return false;
+                                }
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+
+                        if (hit != IntPtr.Zero)
+                        {
+                            foundHwnd = hit;
+                            break;
+                        }
+                    }
+
+                    if (foundHwnd == IntPtr.Zero) return;
+
+                    System.Threading.Thread.Sleep(350);
+                    if (ApplyStyleAndCenter(foundHwnd))
+                    {
+                        System.Threading.Thread.Sleep(600);
+                        RecenterIfTopLeft(foundHwnd);
+                        if (onApplied != null) onApplied();
+                    }
+                }
+                catch { }
+            });
+        }
+
+        private static bool ApplyStyleAndCenter(IntPtr hWnd)
+        {
+            RECT r;
+            if (!GetWindowRect(hWnd, out r)) return false;
+            int w = r.Right - r.Left;
+            int h = r.Bottom - r.Top;
+            if (w < 200 || h < 150) return false;
+
+            Screen scr = Screen.FromHandle(hWnd);
+            if (w >= scr.Bounds.Width - 10 && h >= scr.Bounds.Height - 10) return false;
+
+            int style = GetWindowLong(hWnd, GWL_STYLE);
+            int newStyle = style | WS_THICKFRAME | WS_MAXIMIZEBOX;
+            if (newStyle != style)
+            {
+                SetWindowLong(hWnd, GWL_STYLE, newStyle);
+                SetWindowPos(hWnd, IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+
+            if (GetWindowRect(hWnd, out r))
+            {
+                w = r.Right - r.Left;
+                h = r.Bottom - r.Top;
+            }
+            Rectangle wa = scr.WorkingArea;
+            int x = wa.Left + Math.Max(0, (wa.Width - w) / 2);
+            int y = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+            SetWindowPos(hWnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            return true;
+        }
+
+        private static void RecenterIfTopLeft(IntPtr hWnd)
+        {
+            if (!IsWindowVisible(hWnd)) return;
+            RECT r;
+            if (!GetWindowRect(hWnd, out r)) return;
+            Screen scr = Screen.FromHandle(hWnd);
+            Rectangle wa = scr.WorkingArea;
+            int w = r.Right - r.Left;
+            int h = r.Bottom - r.Top;
+            if (w >= scr.Bounds.Width - 10 && h >= scr.Bounds.Height - 10) return;
+
+            if (r.Left <= wa.Left + 12 && r.Top <= wa.Top + 12)
+            {
+                int x = wa.Left + Math.Max(0, (wa.Width - w) / 2);
+                int y = wa.Top + Math.Max(0, (wa.Height - h) / 2);
+                SetWindowPos(hWnd, IntPtr.Zero, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+
     public class MainForm : Form
     {
         private const string CheatTabKey = "__CHEAT_TAB__";
@@ -1476,7 +1818,7 @@ namespace GameLauncherApp
         private Button _btnSettings;
         private Button _btnRescan;
         private GridWheelMessageFilter _wheelFilter;
-        private Panel _tabHost;
+        private RoundedPanel _tabHost;
         private FlowLayoutPanel _tabFlow;
         private readonly ToolTip _tabToolTip = new ToolTip();
         private readonly Dictionary<string, Button> _tabButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
@@ -1486,16 +1828,16 @@ namespace GameLauncherApp
         private Point _dragStartScreen;
         private int _lastSwapScreenX = int.MinValue;
         private bool _isDraggingTab = false;
-        private Panel _filterBar;
+        private RoundedPanel _filterBar;
         private Label _lblEng;
         private Label _lblGrp;
         private Label _lblSearch;
-        private Panel _searchWrap;
+        private RoundedPanel _searchWrap;
         private DarkComboBox _cmbEngine;
         private DarkComboBox _cmbGroup;
         private TextBox _txtSearch;
         private DoubleBufferedGrid _grid;
-        private Panel _actionBar;
+        private RoundedPanel _actionBar;
         private Label _lblSelected;
         private Button _btnLaunchNormal;
         private Button _btnLaunchLE;
@@ -1543,7 +1885,7 @@ namespace GameLauncherApp
             root.ColumnCount = 1;
             root.RowCount = 6;
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
@@ -1598,10 +1940,11 @@ namespace GameLauncherApp
             root.Controls.Add(header, 0, 0);
 
             // Row 1: Dynamic Category Tab Bar
-            _tabHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgPanel, Padding = new Padding(8, 9, 8, 9), Margin = new Padding(0, 2, 0, 6) };
+            _tabHost = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, BackColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(10, 8, 10, 8), Margin = new Padding(0, 2, 0, 6) };
             _tabFlow = new FlowLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                BackColor = Theme.BgPanel,
                 WrapContents = false,
                 AutoScroll = false
             };
@@ -1609,7 +1952,7 @@ namespace GameLauncherApp
             root.Controls.Add(_tabHost, 0, 1);
 
             // Row 2: Filter Bar
-            _filterBar = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgPanel, Padding = new Padding(10, 0, 10, 0) };
+            _filterBar = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, BackColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(10, 0, 10, 0) };
             TableLayoutPanel filterGrid = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -1674,7 +2017,7 @@ namespace GameLauncherApp
             root.Controls.Add(_grid, 0, 3);
 
             // Row 4: Action Bar
-            _actionBar = new Panel { Dock = DockStyle.Fill, BackColor = Theme.BgPanel, Padding = new Padding(10) };
+            _actionBar = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, BackColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(10) };
             _lblSelected = new Label
             {
                 Text = "Select a game (double-click or press Enter to launch with default mode)",
@@ -1835,19 +2178,18 @@ namespace GameLauncherApp
 
         private Button CreateDynamicTabButton(string text, string key)
         {
-            Button btn = new Button();
+            RoundedButton btn = new RoundedButton();
+            btn.CornerRadius = 14;
             btn.Text = text;
             btn.AutoSize = true;
             btn.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            btn.MinimumSize = new Size(76, 30);
-            btn.Padding = new Padding(12, 0, 12, 0);
+            btn.MinimumSize = new Size(78, 30);
+            btn.Padding = new Padding(14, 0, 14, 0);
             btn.Height = 30;
             btn.BackColor = Theme.BgControl;
             btn.ForeColor = Theme.TextMain;
-            btn.FlatStyle = FlatStyle.Flat;
-            btn.FlatAppearance.BorderSize = 0;
             btn.Cursor = Cursors.Hand;
-            btn.Margin = new Padding(0, 0, 8, 0);
+            btn.Margin = new Padding(0, 1, 8, 1);
             string captured = key;
 
             btn.MouseDown += delegate(object s, MouseEventArgs e)
@@ -2027,11 +2369,15 @@ namespace GameLauncherApp
             _btnRescan.BackColor = Theme.BgControl;
             _btnRescan.ForeColor = Theme.TextMain;
 
+            _tabHost.FillColor = Theme.BgPanel;
             _tabHost.BackColor = Theme.BgPanel;
+            _tabHost.Invalidate();
             _tabFlow.BackColor = Theme.BgPanel;
             RebuildCategoryTabs();
 
+            _filterBar.FillColor = Theme.BgPanel;
             _filterBar.BackColor = Theme.BgPanel;
+            _filterBar.Invalidate();
             _lblEng.ForeColor = Theme.TextMuted;
             _lblGrp.ForeColor = Theme.TextMuted;
             _lblSearch.ForeColor = Theme.TextMuted;
@@ -2043,6 +2389,7 @@ namespace GameLauncherApp
             _cmbGroup.ForeColor = Theme.TextMain;
             _cmbGroup.Invalidate();
 
+            _searchWrap.FillColor = Theme.BgControl;
             _searchWrap.BackColor = Theme.BgControl;
             _txtSearch.BackColor = Theme.BgControl;
             _txtSearch.ForeColor = Theme.TextMain;
@@ -2051,7 +2398,9 @@ namespace GameLauncherApp
             Theme.StyleDataGrid(_grid);
             _grid.Refresh();
 
+            _actionBar.FillColor = Theme.BgPanel;
             _actionBar.BackColor = Theme.BgPanel;
+            _actionBar.Invalidate();
             _lblSelected.ForeColor = Theme.TextMuted;
             _btnLaunchNormal.BackColor = Theme.AccentGreen;
             _btnLaunchNormal.ForeColor = Theme.TextDark;
@@ -2451,11 +2800,28 @@ namespace GameLauncherApp
                         psi.FileName = game.ExePath;
                     }
 
-                    Process.Start(psi);
+                    DateTime launchTime = DateTime.Now;
+                    Process started = Process.Start(psi);
                     this.BeginInvoke((Action)delegate
                     {
                         _lblStatus.Text = string.Format("Launched ({0}): {1}", modeLabel, game.DisplayName);
                     });
+
+                    if (game.Engine == "Pixel Game Maker")
+                    {
+                        int directPid = (started != null && !useLE) ? started.Id : -1;
+                        PixelGameWindowHelper.ApplyCenterAndResizeAsync(game.ExePath, directPid, launchTime, delegate
+                        {
+                            try
+                            {
+                                this.BeginInvoke((Action)delegate
+                                {
+                                    _lblStatus.Text = string.Format("Centered & unlocked resize for \"{0}\"", game.DisplayName);
+                                });
+                            }
+                            catch { }
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {
