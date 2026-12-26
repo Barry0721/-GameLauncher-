@@ -282,6 +282,114 @@ namespace GameLauncherApp
         }
     }
 
+    public class GridWheelMessageFilter : IMessageFilter
+    {
+        private const int WM_MOUSEWHEEL = 0x020A;
+        private readonly Form _owner;
+        private readonly DataGridView _grid;
+
+        public GridWheelMessageFilter(Form owner, DataGridView grid)
+        {
+            _owner = owner;
+            _grid = grid;
+        }
+
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != WM_MOUSEWHEEL) return false;
+            if (_owner == null || _grid == null || _owner.IsDisposed || _grid.IsDisposed) return false;
+            if (Form.ActiveForm != _owner || !_grid.Visible || _grid.RowCount <= 0) return false;
+
+            Rectangle screenRect = _grid.RectangleToScreen(_grid.ClientRectangle);
+            if (!screenRect.Contains(Control.MousePosition)) return false;
+
+            int delta = (short)((long)m.WParam >> 16);
+            if (delta == 0) return false;
+
+            int step = (delta > 0) ? -3 : 3;
+            int current = _grid.FirstDisplayedScrollingRowIndex;
+            if (current < 0) current = 0;
+            int next = Math.Max(0, Math.Min(_grid.RowCount - 1, current + step));
+            try
+            {
+                _grid.FirstDisplayedScrollingRowIndex = next;
+            }
+            catch { }
+            return true;
+        }
+    }
+
+    public class ChangelogForm : Form
+    {
+        public ChangelogForm()
+        {
+            this.Text = "Changelog";
+            this.Size = new Size(620, 420);
+            this.MinimumSize = new Size(500, 320);
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Theme.BgWindow;
+            this.ForeColor = Theme.TextMain;
+            this.Font = new Font("Microsoft JhengHei UI", 9.5f);
+            Theme.ApplyAppIcon(this);
+            this.HandleCreated += delegate { Theme.ApplyDarkTitleBar(this); };
+
+            TableLayoutPanel layout = new TableLayoutPanel();
+            layout.Dock = DockStyle.Fill;
+            layout.Padding = new Padding(14);
+            layout.ColumnCount = 1;
+            layout.RowCount = 2;
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+            this.Controls.Add(layout);
+
+            Panel boxWrap = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Theme.BgPanel,
+                Padding = new Padding(12)
+            };
+            boxWrap.Paint += delegate(object s, PaintEventArgs pe)
+            {
+                using (Pen p = new Pen(Theme.BorderColor, 1))
+                {
+                    pe.Graphics.DrawRectangle(p, 0, 0, boxWrap.Width - 1, boxWrap.Height - 1);
+                }
+            };
+
+            TextBox txtLog = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BorderStyle = BorderStyle.None,
+                BackColor = Theme.BgPanel,
+                ForeColor = Theme.TextMain,
+                Font = new Font("Microsoft JhengHei UI", 10f),
+                TabStop = false,
+                Text =
+                    "2026/12/26\r\n" +
+                    "• Added Changelog button and dialog (placed to the left of the theme toggle button).\r\n" +
+                    "• Fixed mouse wheel scrolling on the game list (scrolls smoothly whenever hovering over the list).\r\n"
+            };
+            txtLog.SelectionStart = 0;
+            txtLog.SelectionLength = 0;
+            boxWrap.Controls.Add(txtLog);
+            layout.Controls.Add(boxWrap, 0, 0);
+
+            Panel footer = new Panel { Dock = DockStyle.Fill };
+            Button btnClose = Theme.CreateFlatButton("Close", Theme.AccentBlue, Theme.TextDark, 96, 34);
+            btnClose.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
+            btnClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnClose.Location = new Point(footer.Width - 96, 10);
+            btnClose.Click += delegate { this.Close(); };
+            footer.Controls.Add(btnClose);
+            layout.Controls.Add(footer, 0, 1);
+
+            this.CancelButton = btnClose;
+        }
+    }
+
     public class DarkComboBox : ComboBox
     {
         private const int WM_PAINT = 0x000F;
@@ -1363,9 +1471,11 @@ namespace GameLauncherApp
         // UI Controls
         private Label _lblTitle;
         private Label _lblCount;
+        private Button _btnChangelog;
         private Button _btnTheme;
         private Button _btnSettings;
         private Button _btnRescan;
+        private GridWheelMessageFilter _wheelFilter;
         private Panel _tabHost;
         private FlowLayoutPanel _tabFlow;
         private readonly ToolTip _tabToolTip = new ToolTip();
@@ -1406,6 +1516,9 @@ namespace GameLauncherApp
             LoadConfigAndPrefs();
             Theme.SetLightMode(_config.LightMode);
             InitializeLayout();
+            _wheelFilter = new GridWheelMessageFilter(this, _grid);
+            Application.AddMessageFilter(_wheelFilter);
+            this.FormClosed += delegate { Application.RemoveMessageFilter(_wheelFilter); };
             Theme.ApplyAppIcon(this);
             this.HandleCreated += delegate { Theme.ApplyDarkTitleBar(this); };
             RebuildCategoryTabs();
@@ -1456,6 +1569,11 @@ namespace GameLauncherApp
                 Location = new Point(176, 12)
             };
 
+            _btnChangelog = Theme.CreateFlatButton("📋 Changelog", Theme.BgControl, Theme.TextMain, 114, 32);
+            _btnChangelog.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnChangelog.Location = new Point(header.Width - 518, 4);
+            _btnChangelog.Click += delegate { OpenChangelogDialog(); };
+
             _btnTheme = Theme.CreateFlatButton(Theme.IsLight ? "🌙 Dark" : "☀ Light", Theme.BgControl, Theme.TextMain, 92, 32);
             _btnTheme.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnTheme.Location = new Point(header.Width - 396, 4);
@@ -1473,6 +1591,7 @@ namespace GameLauncherApp
 
             header.Controls.Add(_lblTitle);
             header.Controls.Add(_lblCount);
+            header.Controls.Add(_btnChangelog);
             header.Controls.Add(_btnTheme);
             header.Controls.Add(_btnSettings);
             header.Controls.Add(_btnRescan);
@@ -1869,6 +1988,14 @@ namespace GameLauncherApp
             }
         }
 
+        private void OpenChangelogDialog()
+        {
+            using (ChangelogForm dlg = new ChangelogForm())
+            {
+                dlg.ShowDialog(this);
+            }
+        }
+
         private void ToggleTheme()
         {
             _config.LightMode = !_config.LightMode;
@@ -1887,6 +2014,9 @@ namespace GameLauncherApp
 
             _lblTitle.ForeColor = Theme.AccentBlue;
             _lblCount.ForeColor = Theme.TextMuted;
+
+            _btnChangelog.BackColor = Theme.BgControl;
+            _btnChangelog.ForeColor = Theme.TextMain;
 
             _btnTheme.Text = Theme.IsLight ? "🌙 Dark" : "☀ Light";
             _btnTheme.BackColor = Theme.BgControl;
