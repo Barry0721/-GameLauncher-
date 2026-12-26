@@ -522,7 +522,8 @@ namespace GameLauncherApp
                     "• 新增「更新日誌」按鈕與視窗（置於深淺色切換按鈕左側，點擊開啟）。\r\n" +
                     "• 修正遊戲清單右側捲軸無法直接使用滑鼠滾輪捲動的問題（游標停在清單上方即可直接滾動）。\r\n" +
                     "• 新增 Pixel Game Maker 引擎自動辨識，啟動時自動將視窗置中並解鎖拖曳縮放與最大化按鈕。\r\n" +
-                    "• 整體介面升級為更柔和圓潤的圓角卡片與膠囊分頁風格。\r\n"
+                    "• 整體介面升級為更柔和圓潤的圓角卡片與膠囊分頁風格。\r\n" +
+                    "• 修正直接指定單一遊戲資料夾為分頁時，誤抓子資料夾（如 www\\index.html）而非該目錄主程式（如 nw.exe）的問題。\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -837,7 +838,7 @@ namespace GameLauncherApp
             layout.Controls.Add(topBar, 0, 0);
 
             // Content host
-            RoundedPanel host = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(12), Margin = new Padding(0, 6, 0, 10) };
+            RoundedPanel host = new RoundedPanel { CornerRadius = 12, FillColor = Theme.BgPanel, Dock = DockStyle.Fill, Padding = new Padding(12, 12, 12, 8), Margin = new Padding(0, 6, 0, 10) };
             host.BackColor = Theme.BgPanel;
             layout.Controls.Add(host, 0, 1);
 
@@ -894,7 +895,7 @@ namespace GameLauncherApp
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             _pnlRoots.Controls.Add(t);
 
             _chkShowTabPaths = new CheckBox
@@ -915,7 +916,7 @@ namespace GameLauncherApp
             _gridRoots.CellDoubleClick += delegate { EditRoot(); };
             t.Controls.Add(_gridRoots, 0, 1);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), Margin = new Padding(0), WrapContents = false };
             Button bAdd = Theme.CreateFlatButton("＋ 新增分頁", Theme.AccentBlue, Theme.TextDark, 112, 32);
             bAdd.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAdd.Click += delegate { AddRoot(); };
@@ -949,7 +950,7 @@ namespace GameLauncherApp
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             _pnlTools.Controls.Add(t);
 
             TableLayoutPanel nameRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
@@ -973,7 +974,7 @@ namespace GameLauncherApp
             _gridTools.CellDoubleClick += delegate { EditTool(); };
             t.Controls.Add(_gridTools, 0, 1);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), Margin = new Padding(0), WrapContents = false };
             Button bAdd = Theme.CreateFlatButton("＋ 新增工具", Theme.AccentBlue, Theme.TextDark, 112, 32);
             bAdd.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAdd.Click += delegate { AddTool(); };
@@ -1059,7 +1060,7 @@ namespace GameLauncherApp
             TableLayoutPanel exLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             exLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
+            exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             _pnlExcluded.Controls.Add(exLayout);
 
             exLayout.Controls.Add(new Label
@@ -1082,7 +1083,7 @@ namespace GameLauncherApp
             foreach (string ex in _excluded) _lstExcluded.Items.Add(ex);
             exLayout.Controls.Add(_lstExcluded, 0, 1);
 
-            FlowLayoutPanel exBar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
+            FlowLayoutPanel exBar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), Margin = new Padding(0), WrapContents = false };
             Button bAddEx = Theme.CreateFlatButton("＋ 新增排除資料夾", Theme.AccentBlue, Theme.TextDark, 148, 32);
             bAddEx.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAddEx.Click += delegate
@@ -1287,7 +1288,7 @@ namespace GameLauncherApp
         private static readonly HashSet<string> ExactIgnoredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "data", "www", "img", "audio", "assets", "omake", "mac", "movies", "js", "fonts", "css",
-            "locales", "swiftshader", "monobleedingedge", "plugins", "save", "saves", "savedata",
+            "locales", "logs", "swiftshader", "monobleedingedge", "plugins", "save", "saves", "savedata",
             "dlc", "mods", "mod", "cg", "bgm", "se", "voice"
         };
 
@@ -1503,6 +1504,22 @@ namespace GameLauncherApp
             foreach (RootConfig root in config.Roots)
             {
                 if (string.IsNullOrWhiteSpace(root.Path) || !Directory.Exists(root.Path)) continue;
+
+                // Support directly pointing a tab to a single game folder (e.g. Karryn's Prison\nw.exe)
+                string rootTrimmed = root.Path.TrimEnd('\\', '/');
+                string rootFolderName = Path.GetFileName(rootTrimmed);
+                if (string.IsNullOrWhiteSpace(rootFolderName)) rootFolderName = root.Name;
+                string rootCleanName = Regex.Replace(rootFolderName, @"^\[未玩\]\s*", "").Trim();
+                if (string.IsNullOrWhiteSpace(rootCleanName)) rootCleanName = rootFolderName;
+
+                string rootDirectExe = SelectBestExecutable(root.Path, rootCleanName);
+                bool isRootFlashHelper = rootDirectExe != null && Path.GetFileName(rootDirectExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase);
+                if (rootDirectExe != null && !isRootFlashHelper)
+                {
+                    results.Add(CreateEntry(root.Name, "獨立遊戲", rootCleanName, rootFolderName, rootTrimmed, rootDirectExe, "", prefs));
+                    continue;
+                }
+
                 string[] l1Dirs;
                 try
                 {
@@ -1519,6 +1536,7 @@ namespace GameLauncherApp
                     if (excluded.Contains(NormalizePath(dir))) continue;
 
                     string rawFolder = Path.GetFileName(dir);
+                    if (IsIgnoredSubFolder(rawFolder)) continue;
                     string cleanName = Regex.Replace(rawFolder, @"^\[未玩\]\s*", "").Trim();
                     if (string.IsNullOrWhiteSpace(cleanName)) cleanName = rawFolder;
 
