@@ -564,7 +564,8 @@ namespace GameLauncherApp
                     "• 修正直接指定單一遊戲資料夾為分頁時，誤抓子資料夾（如 www\\index.html）而非該目錄主程式（如 nw.exe）的問題，同時確保含多個子資料夾的遊戲母目錄正常掃描。\r\n" +
                     "• 在「分類」欄前方新增「排除」勾選框與「🚫 加入排除」按鈕，可一次勾選多個項目直接加入排除清單。\r\n" +
                     "• 支援新增多個工具分頁（不限單一作弊／工具分頁），並支援所有分頁自由橫向拖曳排序。\r\n" +
-                    "• 支援優先偵測中英文版 MTool 批次檔（與工具一同啟動.bat／StartWithTool.bat）。\r\n"
+                    "• 支援優先偵測中英文版 MTool 批次檔（與工具一同啟動.bat／StartWithTool.bat）。\r\n" +
+                    "• 支援展開同資料夾內多個 .swf Flash 遊戲，並自動偵測 Flash 播放器（flashplayer*.exe／ruffle.exe），未偵測到時跳出下載與放置位置提示。\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -1625,8 +1626,9 @@ namespace GameLauncherApp
             return bestExe;
         }
 
-        private static string FindFallbackLaunchFile(string folderPath)
+        private static List<string> FindFallbackLaunchFiles(string folderPath)
         {
+            List<string> results = new List<string>();
             try
             {
                 string[] htmls = Directory.GetFiles(folderPath, "*.html", SearchOption.TopDirectoryOnly);
@@ -1634,19 +1636,19 @@ namespace GameLauncherApp
                 {
                     foreach (string h in htmls)
                     {
-                        if (Path.GetFileName(h).Equals("index.html", StringComparison.OrdinalIgnoreCase)) return h;
+                        if (Path.GetFileName(h).Equals("index.html", StringComparison.OrdinalIgnoreCase)) { results.Add(h); return results; }
                     }
                     foreach (string h in htmls)
                     {
                         string n = Path.GetFileName(h).ToLowerInvariant();
                         if ((n.Contains("start") || n.Contains("game") || n.Contains("play")) && !n.Contains("how_to_play") && !n.Contains("readme") && !n.Contains("manual"))
-                            return h;
+                        { results.Add(h); return results; }
                     }
                     foreach (string h in htmls)
                     {
                         string n = Path.GetFileName(h).ToLowerInvariant();
                         if (!n.Contains("how_to_play") && !n.Contains("readme") && !n.Contains("manual"))
-                            return h;
+                        { results.Add(h); return results; }
                     }
                 }
             }
@@ -1655,11 +1657,32 @@ namespace GameLauncherApp
             try
             {
                 string[] swfs = Directory.GetFiles(folderPath, "*.swf", SearchOption.TopDirectoryOnly);
-                if (swfs.Length > 0) return swfs[0];
+                if (swfs.Length > 0)
+                {
+                    Array.Sort(swfs, StringComparer.OrdinalIgnoreCase);
+                    results.AddRange(swfs);
+                    return results;
+                }
             }
             catch { }
 
-            return null;
+            return results;
+        }
+
+        public static string FindFlashPlayerInDir(string folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) return "";
+            try
+            {
+                string[] exes = Directory.GetFiles(folderPath, "*.exe", SearchOption.TopDirectoryOnly);
+                foreach (string exe in exes)
+                {
+                    string n = Path.GetFileName(exe).ToLowerInvariant();
+                    if (n.StartsWith("flashplayer") || n.StartsWith("ruffle")) return exe;
+                }
+            }
+            catch { }
+            return "";
         }
 
         public static string DetectEngine(string exePath)
@@ -1781,7 +1804,8 @@ namespace GameLauncherApp
                     if (string.IsNullOrWhiteSpace(cleanName)) cleanName = rawFolder;
 
                     string directExe = SelectBestExecutable(dir, cleanName);
-                    bool isFlashHelper = directExe != null && Path.GetFileName(directExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase);
+                    string dirFlashPlayer = FindFlashPlayerInDir(dir);
+                    bool isFlashHelper = directExe != null && (Path.GetFileName(directExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(directExe).StartsWith("ruffle", StringComparison.OrdinalIgnoreCase));
 
                     if (directExe != null && !isFlashHelper)
                     {
@@ -1808,10 +1832,26 @@ namespace GameLauncherApp
                         if (excluded.Contains(NormalizePath(sd))) continue;
 
                         string subExe = SelectBestExecutable(sd, sdName);
-                        if (subExe == null) subExe = FindFallbackLaunchFile(sd);
-                        if (subExe != null)
+                        bool subIsFlashHelper = subExe != null && (Path.GetFileName(subExe).StartsWith("flashplayer", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(subExe).StartsWith("ruffle", StringComparison.OrdinalIgnoreCase));
+                        if (subExe != null && !subIsFlashHelper)
                         {
                             subHits.Add(new SubGameHit { SubDir = sd, SubName = sdName, ExePath = subExe });
+                        }
+                        else
+                        {
+                            List<string> fallbacks = FindFallbackLaunchFiles(sd);
+                            if (fallbacks.Count == 1)
+                            {
+                                subHits.Add(new SubGameHit { SubDir = sd, SubName = sdName, ExePath = fallbacks[0] });
+                            }
+                            else if (fallbacks.Count > 1)
+                            {
+                                foreach (string fb in fallbacks)
+                                {
+                                    string fbTitle = sdName + " - " + Path.GetFileNameWithoutExtension(fb);
+                                    subHits.Add(new SubGameHit { SubDir = sd, SubName = fbTitle, ExePath = fb });
+                                }
+                            }
                         }
                     }
 
@@ -1819,20 +1859,40 @@ namespace GameLauncherApp
                     {
                         foreach (SubGameHit hit in subHits)
                         {
-                            string fp = (isFlashHelper && Path.GetExtension(hit.ExePath).Equals(".swf", StringComparison.OrdinalIgnoreCase)) ? directExe : "";
+                            string fp = "";
+                            if (Path.GetExtension(hit.ExePath).Equals(".swf", StringComparison.OrdinalIgnoreCase))
+                            {
+                                fp = FindFlashPlayerInDir(hit.SubDir);
+                                if (string.IsNullOrEmpty(fp)) fp = dirFlashPlayer;
+                            }
                             results.Add(CreateEntry(root.Name, cleanName, hit.SubName, hit.SubName, hit.SubDir, hit.ExePath, fp, prefs));
                         }
                     }
                     else if (subHits.Count == 1)
                     {
-                        results.Add(CreateEntry(root.Name, "獨立遊戲", cleanName, rawFolder, dir, subHits[0].ExePath, "", prefs));
+                        string fp = "";
+                        if (Path.GetExtension(subHits[0].ExePath).Equals(".swf", StringComparison.OrdinalIgnoreCase))
+                        {
+                            fp = FindFlashPlayerInDir(subHits[0].SubDir);
+                            if (string.IsNullOrEmpty(fp)) fp = dirFlashPlayer;
+                        }
+                        results.Add(CreateEntry(root.Name, "獨立遊戲", cleanName, rawFolder, dir, subHits[0].ExePath, fp, prefs));
                     }
                     else
                     {
-                        string fallback = FindFallbackLaunchFile(dir);
-                        if (fallback != null)
+                        List<string> fallbacks = FindFallbackLaunchFiles(dir);
+                        if (fallbacks.Count == 1)
                         {
-                            results.Add(CreateEntry(root.Name, "獨立遊戲", cleanName, rawFolder, dir, fallback, "", prefs));
+                            string fp = Path.GetExtension(fallbacks[0]).Equals(".swf", StringComparison.OrdinalIgnoreCase) ? dirFlashPlayer : "";
+                            results.Add(CreateEntry(root.Name, "獨立遊戲", cleanName, rawFolder, dir, fallbacks[0], fp, prefs));
+                        }
+                        else if (fallbacks.Count > 1)
+                        {
+                            foreach (string fb in fallbacks)
+                            {
+                                string fp = Path.GetExtension(fb).Equals(".swf", StringComparison.OrdinalIgnoreCase) ? dirFlashPlayer : "";
+                                results.Add(CreateEntry(root.Name, cleanName, Path.GetFileNameWithoutExtension(fb), rawFolder, dir, fb, fp, prefs));
+                            }
                         }
                     }
                 }
@@ -1925,13 +1985,15 @@ namespace GameLauncherApp
                 try
                 {
                     IntPtr foundHwnd = IntPtr.Zero;
-                    for (int attempt = 0; attempt < 48; attempt++)
+                    for (int attempt = 0; attempt < 150; attempt++)
                     {
-                        System.Threading.Thread.Sleep(250);
+                        System.Threading.Thread.Sleep(80);
                         HashSet<uint> candidatePids = new HashSet<uint>();
-                        if (directPid > 0) candidatePids.Add((uint)directPid);
-
-                        if (!string.IsNullOrEmpty(targetProcName))
+                        if (directPid > 0)
+                        {
+                            candidatePids.Add((uint)directPid);
+                        }
+                        else if (!string.IsNullOrEmpty(targetProcName))
                         {
                             try
                             {
@@ -1987,10 +2049,10 @@ namespace GameLauncherApp
 
                     if (foundHwnd == IntPtr.Zero) return;
 
-                    System.Threading.Thread.Sleep(350);
+                    System.Threading.Thread.Sleep(120);
                     if (ApplyStyleAndCenter(foundHwnd))
                     {
-                        System.Threading.Thread.Sleep(600);
+                        System.Threading.Thread.Sleep(350);
                         RecenterIfTopLeft(foundHwnd);
                         if (onApplied != null) onApplied();
                     }
@@ -3107,6 +3169,51 @@ namespace GameLauncherApp
             }
         }
 
+        private string ResolveFlashPlayer(GameEntry game)
+        {
+            if (!string.IsNullOrWhiteSpace(game.FlashPlayer) && File.Exists(game.FlashPlayer))
+                return game.FlashPlayer;
+
+            string swfDir = Path.GetDirectoryName(game.ExePath);
+            string found = GameScanner.FindFlashPlayerInDir(swfDir);
+            if (!string.IsNullOrEmpty(found)) return found;
+
+            if (!string.IsNullOrEmpty(swfDir))
+            {
+                DirectoryInfo parent = Directory.GetParent(swfDir);
+                if (parent != null)
+                {
+                    found = GameScanner.FindFlashPlayerInDir(parent.FullName);
+                    if (!string.IsNullOrEmpty(found)) return found;
+                    if (parent.Parent != null)
+                    {
+                        found = GameScanner.FindFlashPlayerInDir(parent.Parent.FullName);
+                        if (!string.IsNullOrEmpty(found)) return found;
+                    }
+                }
+            }
+
+            found = GameScanner.FindFlashPlayerInDir(_baseDir);
+            if (!string.IsNullOrEmpty(found)) return found;
+
+            if (_config != null && _config.ToolTabs != null)
+            {
+                foreach (ToolTabConfig tt in _config.ToolTabs)
+                {
+                    if (tt == null || tt.Tools == null) continue;
+                    foreach (RootConfig t in tt.Tools)
+                    {
+                        if (t != null && !string.IsNullOrWhiteSpace(t.Path) && File.Exists(t.Path))
+                        {
+                            string fn = Path.GetFileName(t.Path).ToLowerInvariant();
+                            if (fn.StartsWith("flashplayer") || fn.StartsWith("ruffle")) return t.Path;
+                        }
+                    }
+                }
+            }
+            return "";
+        }
+
         private void LaunchGame(GameEntry game, bool useLE)
         {
             if (game == null) return;
@@ -3117,6 +3224,28 @@ namespace GameLauncherApp
             }
 
             string ext = Path.GetExtension(game.ExePath).ToLowerInvariant();
+            string resolvedFlashPlayer = "";
+            if (ext == ".swf")
+            {
+                resolvedFlashPlayer = ResolveFlashPlayer(game);
+                if (string.IsNullOrEmpty(resolvedFlashPlayer))
+                {
+                    MessageBox.Show(
+                        this,
+                        string.Format(
+                            "偵測不到 Flash 播放器（flashplayer*.exe 或 ruffle.exe），無法直接開啟此 Flash 遊戲（.swf）。\n\n" +
+                            "請先自行下載獨立版 Flash Player 或 Ruffle，下載後放入以下任一資料夾，啟動器即可自動偵測並開啟：\n" +
+                            "• 啟動器所在資料夾：{0}\n" +
+                            "• 或該遊戲（／合集）資料夾內",
+                            _baseDir.TrimEnd('\\')),
+                        "找不到 Flash 播放器",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    _lblStatus.Text = "未偵測到 Flash 播放器（請將 flashplayer*.exe 或 ruffle.exe 放入資料夾內）";
+                    return;
+                }
+            }
+
             string workDir = Path.GetDirectoryName(game.ExePath);
             string modeLabel = useLE ? "轉區啟動 (LE)" : "一般啟動";
             _lblStatus.Text = string.Format("正在以「{0}」開啟：{1} ...", modeLabel, game.DisplayName);
@@ -3133,9 +3262,9 @@ namespace GameLauncherApp
                     {
                         psi.FileName = game.ExePath;
                     }
-                    else if (ext == ".swf" && !string.IsNullOrWhiteSpace(game.FlashPlayer) && File.Exists(game.FlashPlayer))
+                    else if (ext == ".swf" && !string.IsNullOrEmpty(resolvedFlashPlayer))
                     {
-                        psi.FileName = game.FlashPlayer;
+                        psi.FileName = resolvedFlashPlayer;
                         psi.Arguments = "\"" + game.ExePath + "\"";
                     }
                     else if (useLE)
