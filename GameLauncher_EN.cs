@@ -802,7 +802,7 @@ namespace GameLauncherApp
             layout.Padding = new Padding(14);
             layout.ColumnCount = 1;
             layout.RowCount = 3;
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52));
             this.Controls.Add(layout);
@@ -894,7 +894,7 @@ namespace GameLauncherApp
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
             _pnlRoots.Controls.Add(t);
 
             _chkShowTabPaths = new CheckBox
@@ -915,7 +915,7 @@ namespace GameLauncherApp
             _gridRoots.CellDoubleClick += delegate { EditRoot(); };
             t.Controls.Add(_gridRoots, 0, 1);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), WrapContents = false };
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
             Button bAdd = Theme.CreateFlatButton("+ Add Tab", Theme.AccentBlue, Theme.TextDark, 112, 32);
             bAdd.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAdd.Click += delegate { AddRoot(); };
@@ -949,7 +949,7 @@ namespace GameLauncherApp
             TableLayoutPanel t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             t.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             t.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
             _pnlTools.Controls.Add(t);
 
             TableLayoutPanel nameRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = new Padding(0) };
@@ -973,7 +973,7 @@ namespace GameLauncherApp
             _gridTools.CellDoubleClick += delegate { EditTool(); };
             t.Controls.Add(_gridTools, 0, 1);
 
-            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), WrapContents = false };
+            FlowLayoutPanel bar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
             Button bAdd = Theme.CreateFlatButton("+ Add Tool", Theme.AccentBlue, Theme.TextDark, 112, 32);
             bAdd.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAdd.Click += delegate { AddTool(); };
@@ -1059,7 +1059,7 @@ namespace GameLauncherApp
             TableLayoutPanel exLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
             exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
             exLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            exLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50));
             _pnlExcluded.Controls.Add(exLayout);
 
             exLayout.Controls.Add(new Label
@@ -1082,7 +1082,7 @@ namespace GameLauncherApp
             foreach (string ex in _excluded) _lstExcluded.Items.Add(ex);
             exLayout.Controls.Add(_lstExcluded, 0, 1);
 
-            FlowLayoutPanel exBar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 0), WrapContents = false };
+            FlowLayoutPanel exBar = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 2), Margin = new Padding(0), WrapContents = false };
             Button bAddEx = Theme.CreateFlatButton("+ Add Excluded Folder", Theme.AccentBlue, Theme.TextDark, 148, 32);
             bAddEx.Font = new Font("Microsoft JhengHei UI", 9.5f, FontStyle.Bold);
             bAddEx.Click += delegate
