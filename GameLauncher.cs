@@ -563,7 +563,8 @@ namespace GameLauncherApp
                     "• 整體介面升級為更柔和圓潤的圓角卡片與膠囊分頁風格。\r\n" +
                     "• 修正直接指定單一遊戲資料夾為分頁時，誤抓子資料夾（如 www\\index.html）而非該目錄主程式（如 nw.exe）的問題，同時確保含多個子資料夾的遊戲母目錄正常掃描。\r\n" +
                     "• 在「分類」欄前方新增「排除」勾選框與「🚫 加入排除」按鈕，可一次勾選多個項目直接加入排除清單。\r\n" +
-                    "• 支援新增多個工具分頁（不限單一作弊／工具分頁），並支援所有分頁自由橫向拖曳排序。\r\n"
+                    "• 支援新增多個工具分頁（不限單一作弊／工具分頁），並支援所有分頁自由橫向拖曳排序。\r\n" +
+                    "• 支援優先偵測中英文版 MTool 批次檔（與工具一同啟動.bat／StartWithTool.bat）。\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -1549,12 +1550,16 @@ namespace GameLauncherApp
         {
             if (allowPreferredBat)
             {
-                try
+                string[] preferredBats = new string[] { "與工具一同啟動.bat", "StartWithTool.bat", "与工具一同启动.bat" };
+                foreach (string batName in preferredBats)
                 {
-                    string preferredBat = Path.Combine(folderPath, "與工具一同啟動.bat");
-                    if (File.Exists(preferredBat)) return preferredBat;
+                    try
+                    {
+                        string preferredBat = Path.Combine(folderPath, batName);
+                        if (File.Exists(preferredBat)) return preferredBat;
+                    }
+                    catch { }
                 }
-                catch { }
             }
 
             string[] allExes;

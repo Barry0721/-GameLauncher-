@@ -563,7 +563,8 @@ namespace GameLauncherApp
                     "• Refreshed overall UI with softer rounded cards, pill tabs, and rounded buttons.\r\n" +
                     "• Fixed adding a single game folder directly as a tab (detects nw.exe instead of www\\index.html) while keeping multi-game parent folders scanning normally.\r\n" +
                     "• Added Exclude checkboxes before the Tab column and a \"🚫 Exclude\" button to batch-exclude selected items.\r\n" +
-                    "• Added support for multiple custom Tool tabs with full horizontal drag-and-drop reordering across all tabs.\r\n"
+                    "• Added support for multiple custom Tool tabs with full horizontal drag-and-drop reordering across all tabs.\r\n" +
+                    "• Added support for both English and Chinese MTool batch launchers (StartWithTool.bat / 與工具一同啟動.bat).\r\n"
             };
             txtLog.SelectionStart = 0;
             txtLog.SelectionLength = 0;
@@ -1549,12 +1550,16 @@ namespace GameLauncherApp
         {
             if (allowPreferredBat)
             {
-                try
+                string[] preferredBats = new string[] { "StartWithTool.bat", "與工具一同啟動.bat", "与工具一同启动.bat" };
+                foreach (string batName in preferredBats)
                 {
-                    string preferredBat = Path.Combine(folderPath, "與工具一同啟動.bat");
-                    if (File.Exists(preferredBat)) return preferredBat;
+                    try
+                    {
+                        string preferredBat = Path.Combine(folderPath, batName);
+                        if (File.Exists(preferredBat)) return preferredBat;
+                    }
+                    catch { }
                 }
-                catch { }
             }
 
             string[] allExes;
